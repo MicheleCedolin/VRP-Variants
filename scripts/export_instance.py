@@ -28,7 +28,7 @@ def open_routes(data: pyvrp.ProblemData) -> pyvrp.ProblemData:
     return data.replace(distance_matrices=[mats[0]], duration_matrices=[mats[1]])
 
 
-def fleet_first(data: pyvrp.ProblemData) -> pyvrp.ProblemData:
+def fleet_first(data: pyvrp.ProblemData, m_scale: float = 1.0) -> pyvrp.ProblemData:
     """Fewer vehicles first (hierarchical objective: fleet size, then distance). Every vehicle used costs an extra
     fixed amount M, larger than the cost of the solution that serves each customer on its own route; the browser
     app does the same in app/assets/model.js (fleetFirstCost). Call it on the closed problem, before open_routes().
@@ -48,7 +48,8 @@ def fleet_first(data: pyvrp.ProblemData) -> pyvrp.ProblemData:
     per_client = np.max(
         [v.unit_distance_cost * (out_d + back_d) + v.unit_duration_cost * (out_t + back_t) for v in vts], axis=0
     )
-    m = int(per_client.sum()) + 1
+    total = int(per_client.sum())
+    m = (total if m_scale == 1.0 else int(total * m_scale)) + 1  # m_scale != 1 only in experiments; the app and the parity tests use 1
     return data.replace(vehicle_types=[v.replace(fixed_cost=m) for v in vts])
 
 
