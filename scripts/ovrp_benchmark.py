@@ -152,28 +152,60 @@ def native(binary, path, seed, iters):
     return json.loads(out), time.perf_counter() - t
 
 
-def run_one(args, inst: Inst, tmp):
-    data = open_routes(fleet_first(problem_data(inst), args.m_scale))  # fleet_first on the closed problem, then open routes
-    path = os.path.join(tmp, inst.name + ".txt")
+def solve_timed(args, data, name, tmp, seconds):
+    """Export `data`, calibrate the iteration count for about `seconds` and solve with the native engine."""
+    path = os.path.join(tmp, name + ".txt")
     export(data, path)
-    # iterations that take about `seconds` on this machine: two short runs give the per-iteration time and the
-    # start-up time (the initial exhaustive search grows with the instance size)
+    # two short runs give the per-iteration time and the start-up time (the initial exhaustive search grows with
+    # the instance size)
     _, t1 = native(args.native, path, args.seed, 100)
     _, t2 = native(args.native, path, args.seed, 400)
     per_iter = max((t2 - t1) / 300, 1e-5)
     startup = max(t1 - 100 * per_iter, 0.0)
-    iters = max(400, int((args.seconds - startup) / per_iter))
-    res, secs = native(args.native, path, args.seed, iters)
+    iters = max(400, int((seconds - startup) / per_iter))
+    return native(args.native, path, args.seed, iters)
+
+
+def capped(data, k):
+    """Same problem with at most k vehicles and without the extra cost per vehicle."""
+    return data.replace(vehicle_types=[v.replace(num_available=k, fixed_cost=0) for v in data.vehicle_types()])
+
+
+def run_one(args, inst: Inst, tmp):
+    closed = problem_data(inst)
+    m_bks, d_bks = BKS[inst.name]
+    total = 0.0
+    if args.mode == "cap":  # upper bound of a two-stage method: the fleet size of the literature as a hard limit
+        res, secs = solve_timed(args, capped(open_routes(closed), m_bks), inst.name, tmp, args.seconds)
+        total += secs
+    else:
+        full = open_routes(fleet_first(closed, args.m_scale))  # fleet_first on the closed problem, then open routes
+        if args.mode == "two-stage":  # stage 1: fewer vehicles first for 30 % of the time, stage 2: that fleet as limit
+            res1, secs1 = solve_timed(args, full, inst.name + "-s1", tmp, 0.3 * args.seconds)
+            total += secs1
+            res = res1
+            if res1["feasible"]:
+                k = len(res1["routes"])
+                res2, secs2 = solve_timed(args, capped(open_routes(closed), k), inst.name + "-s2", tmp, 0.7 * args.seconds)
+                total += secs2
+                if res2["feasible"]:
+                    d1 = evaluate(inst, res1["routes"])[0]
+                    d2 = evaluate(inst, res2["routes"])[0]
+                    res = res2 if len(res2["routes"]) <= k and d2 <= d1 else res1
+        else:
+            res, secs = solve_timed(args, full, inst.name, tmp, args.seconds)
+            total += secs
+    secs = total
     if not res["feasible"]:
         return {"instance": inst.name, "n": len(inst.pts), "feasible": False, "iterations": res["iterations"], "seconds": secs}
     dist, m, worst, valid = evaluate(inst, res["routes"])
-    m_bks, d_bks = BKS[inst.name]
     return {
         "instance": inst.name, "n": len(inst.pts), "feasible": True, "valid": valid,
         "fleet": m, "fleet_bks": m_bks, "distance": round(dist, 2), "distance_bks": d_bks,
         "gap_pct": round(100 * (dist - d_bks) / d_bks, 2),
         "worst_duration": round(worst, 2), "limit": inst.limit,
         "iterations": res["iterations"], "seconds": round(secs, 1), "seed": args.seed,
+        "mode": args.mode, "m_scale": args.m_scale,
     }
 
 
@@ -189,6 +221,9 @@ def main():
     ap.add_argument("--only", nargs="*", help="instance names, e.g. p01 pr05")
     ap.add_argument("--m-scale", type=float, default=1.0, dest="m_scale",
                     help="experiment: multiply the extra cost per vehicle by this factor (the app uses 1)")
+    ap.add_argument("--mode", choices=["fleet-first", "cap", "two-stage"], default="fleet-first",
+                    help="experiments: cap = fleet size of the literature as a hard limit, two-stage = fewer vehicles "
+                         "first for 30 %% of the time, then that fleet as a limit (the app uses fleet-first)")
     ap.add_argument("--out")
     args = ap.parse_args()
 
