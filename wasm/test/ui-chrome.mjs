@@ -19,7 +19,9 @@ const types = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/ja
   ".woff": "font/woff", ".ttf": "font/ttf", ".txt": "text/plain", ".webmanifest": "application/manifest+json" };
 const root = path.resolve(siteDir);
 const server = http.createServer(async (req, res) => {
-  const file = path.join(root, decodeURIComponent(new URL(req.url, "http://x").pathname));
+  let rel = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  if (rel.endsWith("/")) rel += "index.html";  // like GitHub Pages: a directory address serves its index page
+  const file = path.join(root, rel);
   if (!file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
   try {
     const body = await readFile(file);
@@ -174,6 +176,11 @@ try {
         else ok(`${ex.id} [${combo}]: option not offered for fixed vehicle costs (box disabled, note shown)`);
         continue;
       }
+      // an example without the option (the mixed fleet) clears the tick, so tick again for the next one
+      if (!(await page.$eval("#fleetFirst", (e) => e.checked)) && !(await page.$eval("#fleetFirst", (e) => e.disabled))) {
+        await page.click("#fleetFirst");
+        await page.waitForFunction("/fewer vehicles first/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
+      }
       const info = await text("#instInfo");
       const infoProblems = [];
       if (!/fewer vehicles first/.test(info)) infoProblems.push("tag missing");
@@ -290,7 +297,16 @@ try {
   if (!wantFiles) fail("sw.js missing: run scripts/make_sw.py on the site directory first");
   else {
     await page.goto(base + "index.html");
-    await page.waitForFunction("navigator.serviceWorker.controller !== null", { timeout: 60000 });
+    let controlled = false, regState = "";
+    for (let t = 0; t < 60 && !controlled; t++) {
+      ({ controlled, regState } = await page.evaluate(async () => {
+        const r = await navigator.serviceWorker.getRegistration();
+        return { controlled: navigator.serviceWorker.controller !== null,
+                 regState: r ? `installing=${r.installing?.state} waiting=${r.waiting?.state} active=${r.active?.state}` : "no registration" };
+      }));
+      if (!controlled) await new Promise((r) => setTimeout(r, 500));
+    }
+    if (!controlled) throw new Error("the page is not controlled by the service worker: " + regState);
     let cached = 0;
     for (let t = 0; t < 120 && cached !== wantFiles; t++) {
       cached = await page.evaluate(async () => {
