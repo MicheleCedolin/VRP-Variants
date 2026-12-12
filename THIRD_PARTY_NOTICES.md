@@ -1,0 +1,33 @@
+# Third-party notices
+
+This project compiles the C++ core of **PyVRP** (version pinned in `PYVRP_PIN`) to WebAssembly. PyVRP is distributed under the MIT License, reproduced below. PyVRP itself builds on HGS-CVRP (Vidal, 2022) and HGS-DIMACS (ORTEC).
+
+PyVRP: https://github.com/PyVRP/PyVRP
+
+If you use results from this project, please also cite PyVRP: Wouda, N. A., Lan, L., Kool, W. (2024). PyVRP: A High-Performance VRP Solver Package. INFORMS Journal on Computing 36(4). https://doi.org/10.1287/ijoc.2023.0055
+
+---
+
+MIT License
+
+- Copyright (c) 2020, Thibaut Vidal (HGS-CVRP)
+- Copyright (c) 2022, ORTEC (HGS-DIMACS)
+- Copyright (c) since 2022, PyVRP contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

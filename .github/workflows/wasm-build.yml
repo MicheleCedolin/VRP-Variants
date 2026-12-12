@@ -1,0 +1,113 @@
+name: wasm-build
+
+# Milestone 0: does the PyVRP v0.14.1 core (libpyvrp + libsearch) build with Emscripten, and does the
+# WebAssembly module reproduce a native build exactly? The report is pushed to the `ci-reports` branch.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "wasm/**"
+      - "PYVRP_PIN"
+      - ".github/workflows/wasm-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wasm-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # First run resolves "latest"; the resolved version is written to the report and pinned afterwards.
+      EMSDK_VERSION: latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read PyVRP pin
+        run: cat PYVRP_PIN >> "$GITHUB_ENV"
+
+      - name: Fetch pinned PyVRP source
+        run: |
+          mkdir -p build
+          git clone --depth 1 --branch "$PYVRP_TAG" https://github.com/PyVRP/PyVRP.git pyvrp-src
+          test "$(git -C pyvrp-src rev-parse HEAD)" = "$PYVRP_COMMIT"
+          g++ --version | head -1 | tee build/gcc-version.txt
+
+      - name: Native reference build
+        run: |
+          set -o pipefail
+          PYVRP_SRC="$PWD/pyvrp-src" wasm/build.sh native build/native 2>&1 | tee build/native.log
+          build/native/smoke | tee build/native.json
+
+      - name: Install Emscripten
+        run: |
+          set -o pipefail
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install "$EMSDK_VERSION" 2>&1 | tail -5
+          "$HOME/emsdk/emsdk" activate "$EMSDK_VERSION" 2>&1 | tail -2
+
+      - name: WebAssembly build
+        run: |
+          set -o pipefail
+          source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
+          em++ --version | head -1 | tee build/emscripten-version.txt
+          PYVRP_SRC="$PWD/pyvrp-src" wasm/build.sh wasm build/wasm 2>&1 | tee build/wasm.log
+          ls -l build/wasm | tee build/wasm-files.txt
+
+      - name: Node smoke test (WASM must equal native)
+        run: |
+          set -o pipefail
+          source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
+          node --version | tee build/node-version.txt
+          node wasm/test/smoke.mjs build/wasm/pyvrp_smoke.mjs build/native.json 2>&1 | tee build/smoke-test.log
+
+      - name: Write report
+        if: always()
+        run: |
+          {
+            echo "# wasm-build run ${{ github.run_number }}"
+            echo
+            echo "- repository commit: ${{ github.sha }}"
+            echo "- PyVRP: $PYVRP_TAG ($PYVRP_COMMIT)"
+            echo "- job status when this step ran: ${{ job.status }}"
+            echo "- gcc: $(cat build/gcc-version.txt 2>/dev/null || echo n/a)"
+            echo "- emscripten: $(cat build/emscripten-version.txt 2>/dev/null || echo n/a)"
+            echo "- node: $(cat build/node-version.txt 2>/dev/null || echo n/a)"
+            echo "- wasm bytes: $(stat -c %s build/wasm/pyvrp_smoke.wasm 2>/dev/null || echo n/a)"
+            echo "- js glue bytes: $(stat -c %s build/wasm/pyvrp_smoke.mjs 2>/dev/null || echo n/a)"
+            for f in native.log wasm.log smoke-test.log; do
+              echo
+              echo "## $f (last 60 lines)"
+              echo '```'
+              tail -n 60 "build/$f" 2>/dev/null || echo "(missing)"
+              echo '```'
+            done
+          } > build/report.md
+
+      - name: Publish report to ci-reports
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          rm -rf /tmp/ci && mkdir /tmp/ci && cd /tmp/ci
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin ci-reports; then
+            git checkout -q -b ci-reports FETCH_HEAD
+          else
+            git checkout -q --orphan ci-reports
+          fi
+          mkdir -p reports
+          cp "$GITHUB_WORKSPACE/build/report.md" "reports/wasm-build-${{ github.run_number }}.md"
+          cp "$GITHUB_WORKSPACE/build/report.md" reports/latest.md
+          git add reports
+          git commit -q -m "wasm-build report #${{ github.run_number }}"
+          git push -q origin ci-reports
