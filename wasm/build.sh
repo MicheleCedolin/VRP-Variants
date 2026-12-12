@@ -28,7 +28,10 @@ case "$MODE" in
   *) echo "unknown mode: $MODE" >&2; exit 2 ;;
 esac
 
-FLAGS_STR="-std=c++20 -O3 -DNDEBUG -DPYVRP_LOG_LEVEL=6 -w -I$HERE/stubs -I$PYVRP_SRC/pyvrp/cpp $EXTRA"
+# Experiment knobs (defaults reproduce the validated build): OPT, EXTRA_COMPILE (compile and link),
+# EXTRA_LINK (engine link only, e.g. -sMALLOC=mimalloc).
+OPT="${OPT:--O3}"
+FLAGS_STR="-std=c++20 $OPT -DNDEBUG -DPYVRP_LOG_LEVEL=6 -w -I$HERE/stubs -I$PYVRP_SRC/pyvrp/cpp $EXTRA ${EXTRA_COMPILE:-}"
 export CXX FLAGS_STR PYVRP_SRC OUT
 
 # REUSE_CORE=1 keeps the compiled core objects of an earlier run (development only).
@@ -63,6 +66,6 @@ _pv_result_route_length,_pv_result_route,_pv_result_route_vehicle_type,_pv_last_
   $CXX $FLAGS_STR "$HERE/src/pyvrp_engine.cpp" "$OUT"/obj/*.o -o "$OUT/vrp_engine.mjs" \
     -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createVrpEngine -sENVIRONMENT=web,worker,node \
     -sALLOW_MEMORY_GROWTH=1 -sWASM_BIGINT=1 -sEXPORTED_FUNCTIONS="$ENGINE_EXPORTS" \
-    -sEXPORTED_RUNTIME_METHODS=HEAP8,HEAP32,HEAPU32,HEAPF64,HEAP64,UTF8ToString
+    -sEXPORTED_RUNTIME_METHODS=HEAP8,HEAP32,HEAPU32,HEAPF64,HEAP64,UTF8ToString ${EXTRA_LINK:-}
 fi
 echo "link: ${SECONDS}s"

@@ -1,0 +1,141 @@
+name: wasm-flags
+
+# A/B test of WebAssembly build flags for the engine. Every variant is built from the same sources,
+# timed in headless Chrome on the same runner with the same seed and iteration counts, and must
+# reproduce the native engine's cost. "base" is measured twice (first and last) to show runner drift.
+# The report goes to the `ci-reports` branch as reports/flags-latest.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/wasm-flags.yml"
+      - "wasm/flags-trigger.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wasm-flags
+  cancel-in-progress: true
+
+jobs:
+  flags:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      EMSDK_VERSION: "7.0.5"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read PyVRP pin and fetch sources
+        run: |
+          cat PYVRP_PIN >> "$GITHUB_ENV"
+          . ./PYVRP_PIN
+          mkdir -p build
+          git clone --depth 1 --branch "$PYVRP_TAG" https://github.com/PyVRP/PyVRP.git pyvrp-src
+          test "$(git -C pyvrp-src rev-parse HEAD)" = "$PYVRP_COMMIT"
+          git clone --depth 1 https://github.com/PyVRP/Instances.git instances-src
+
+      - name: Native reference build
+        run: PYVRP_SRC="$PWD/pyvrp-src" wasm/build.sh native build/native 2>&1 | tee build/native.log
+
+      - name: Benchmark site (instances and cases)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet pyvrp==0.14.1 vrplib
+          .venv/bin/python -I scripts/bench_prepare.py --out build/bench-site --repeats 3 \
+            PR11A:pyvrp-src/tests/data/PR11A.vrp:dimacs:3000 \
+            X-n401-k29:instances-src/CVRP/X-n401-k29.vrp:round:2000 \
+            R1_10_1:instances-src/VRPTW/R1_10_1.vrp:dimacs:1000 \
+            X-n1001-k43:instances-src/CVRP/X-n1001-k43.vrp:round:1000
+
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install "$EMSDK_VERSION" 2>&1 | tail -3
+          "$HOME/emsdk/emsdk" activate "$EMSDK_VERSION" 2>&1 | tail -2
+
+      - name: Build all variants
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
+          em++ --version | head -1 | tee build/emscripten-version.txt
+          # name|OPT|EXTRA_COMPILE|EXTRA_LINK
+          cat > build/variants.txt <<'LIST'
+          base|-O3||
+          O2|-O2||
+          emmalloc|-O3||-sMALLOC=emmalloc
+          mimalloc|-O3||-sMALLOC=mimalloc
+          lto|-O3|-flto|
+          simd|-O3|-msimd128|
+          base2|-O3||
+          LIST
+          sed -i 's/^ *//' build/variants.txt
+          while IFS='|' read -r name opt cc ld; do
+            echo "=== build $name (OPT=$opt EXTRA_COMPILE=$cc EXTRA_LINK=$ld)"
+            if OPT="$opt" EXTRA_COMPILE="$cc" EXTRA_LINK="$ld" PYVRP_SRC="$PWD/pyvrp-src" \
+                 wasm/build.sh wasm "build/wasm-$name" > "build/build-$name.log" 2>&1 < /dev/null; then
+              tail -2 "build/build-$name.log"
+            else
+              echo "BUILD FAILED: $name"; grep -h "error" "build/build-$name.log" | sort | uniq -c | sort -rn | head -5
+            fi
+          done < build/variants.txt
+
+      - name: Time every variant in headless Chrome
+        run: |
+          npm install --no-save --no-package-lock --prefix wasm/test puppeteer-core 2>&1 | tail -2
+          google-chrome --version
+          while IFS='|' read -r name opt cc ld; do
+            S="build/site-$name"
+            if [ ! -f "build/wasm-$name/vrp_engine.wasm" ]; then echo "skip $name (no build)"; continue; fi
+            mkdir -p "$S"
+            cp build/bench-site/*.txt build/bench-site/cases.json "$S/"
+            cp "build/wasm-$name/vrp_engine.mjs" "build/wasm-$name/vrp_engine.wasm" wasm/test/bench-lib.mjs wasm/test/bench.html "$S/"
+            echo "=== time $name"
+            CHROME_PATH="$(command -v google-chrome)" node wasm/test/bench-chrome.mjs "$S" "build/chrome-$name.json" 2>&1 < /dev/null | grep -v "favicon\|Failed to load resource" || true
+            rm -rf "$S"
+          done < build/variants.txt
+
+      - name: Table
+        if: always()
+        run: |
+          .venv/bin/python -I scripts/flags_table.py --site build/bench-site --native build/native/native_solve \
+            --variants base O2 emmalloc mimalloc lto simd base2 --out-md build/flags.md
+
+      - name: Publish report to ci-reports
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "# wasm-flags run ${{ github.run_number }}"
+            echo
+            echo "- repository commit: ${{ github.sha }}"
+            echo "- emscripten: $(cat build/emscripten-version.txt 2>/dev/null || echo n/a)"
+            echo "- iterations per case: PR11A 3000, X-n401-k29 2000, R1_10_1 1000, X-n1001-k43 1000; seed 1; median of 3"
+            echo
+            cat build/flags.md 2>/dev/null || echo "(table missing)"
+            echo
+            echo "## build failures"
+            grep -l "" build/build-*.log >/dev/null 2>&1 && for f in build/build-*.log; do
+              if ! grep -q "link:" "$f"; then echo "### $f"; echo '```'; grep -h "error" "$f" | head -8; echo '```'; fi
+            done
+          } > build/flags-report.md
+          rm -rf /tmp/ci && mkdir /tmp/ci && cd /tmp/ci
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin ci-reports; then
+            git checkout -q -b ci-reports FETCH_HEAD
+          else
+            git checkout -q --orphan ci-reports
+          fi
+          mkdir -p reports
+          cp "$GITHUB_WORKSPACE/build/flags-report.md" "reports/flags-${{ github.run_number }}.md"
+          cp "$GITHUB_WORKSPACE/build/flags-report.md" reports/flags-latest.md
+          git add reports
+          git commit -q -m "wasm-flags report #${{ github.run_number }}"
+          git pull -q --rebase origin ci-reports || true
+          git push -q origin ci-reports

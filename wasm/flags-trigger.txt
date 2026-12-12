@@ -1,0 +1,2 @@
+Editing this file (or .github/workflows/wasm-flags.yml) on main starts the wasm-flags workflow.
+run 1: first A/B of WebAssembly build flags (O2, emmalloc, mimalloc, LTO, SIMD).
