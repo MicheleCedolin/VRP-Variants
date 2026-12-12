@@ -1,0 +1,17 @@
+{
+  "upload_type": "software",
+  "title": "VRP-Variants: browser solvers and a Learn guide for vehicle routing problem variants",
+  "creators": [
+    { "name": "Cedolin, Michele", "orcid": "0000-0003-2397-0010" }
+  ],
+  "description": "<p>VRP-Variants is a free web application for vehicle routing problem variants that runs entirely in the browser, with nothing to install and nothing uploaded: capacitated, time windows, several depots, heterogeneous fleet, backhauls, pickup and delivery with time windows, and open routes, with an option to minimise the number of vehicles first. The search is a C++ port of the iterated local search loop of PyVRP 0.14.1 (the PyVRP core is unmodified) compiled to WebAssembly; at the same seed it reproduces Python PyVRP iteration by iteration. The Learn page explains the variants and models with referenced sources. Results produced here are results of VRP-Variants, not of PyVRP.</p><p>Live version: <a href=\"https://michelecedolin.com/VRP-Variants/\">michelecedolin.com/VRP-Variants</a>.</p>",
+  "license": "MIT",
+  "notes": "Code and text: MIT licence. PyVRP (MIT, Wouda, Lan and Kool) is compiled into the WebAssembly engine; see THIRD_PARTY_NOTICES.md. The bundled example instances are converted copies of instances from the PyVRP instance collections and keep the licences and credits of their original authors (see the reference shown with each example).",
+  "keywords": ["vehicle routing problem", "open vehicle routing problem", "pickup and delivery", "time windows", "backhauls", "iterated local search", "PyVRP", "WebAssembly", "education"],
+  "related_identifiers": [
+    { "identifier": "https://github.com/PyVRP/PyVRP", "relation": "requires", "resource_type": "software" },
+    { "identifier": "10.1287/ijoc.2023.0055", "relation": "references", "scheme": "doi", "resource_type": "publication-article" },
+    { "identifier": "https://michelecedolin.com/VRP-Variants/", "relation": "isDocumentedBy", "resource_type": "other" },
+    { "identifier": "https://github.com/MicheleCedolin/VRP-Learn", "relation": "isRelatedTo", "resource_type": "software" }
+  ]
+}

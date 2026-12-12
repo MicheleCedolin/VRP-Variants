@@ -1,0 +1,46 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below, and also cite PyVRP (Wouda, Lan and Kool, 2024)."
+title: "VRP-Variants: browser solvers and a Learn guide for vehicle routing problem variants"
+type: software
+authors:
+  - family-names: Cedolin
+    given-names: Michele
+    orcid: "https://orcid.org/0000-0003-2397-0010"
+abstract: >-
+  VRP-Variants is a free web application for vehicle routing problem variants that runs entirely in the browser,
+  with nothing to install and nothing uploaded: capacitated, time windows, several depots, heterogeneous fleet,
+  backhauls, pickup and delivery with time windows, and open routes, with an option to minimise the number of
+  vehicles first. The search is a C++ port of the iterated local search loop of PyVRP 0.14.1 (unmodified PyVRP core)
+  compiled to WebAssembly; at the same seed it reproduces Python PyVRP iteration by iteration. The Learn page
+  explains the variants and the models, with referenced sources. Benchmark examples from the open PyVRP instance
+  collections are bundled.
+repository-code: "https://github.com/MicheleCedolin/VRP-Variants"
+url: "https://michelecedolin.com/VRP-Variants/"
+license: MIT
+version: 0.1.0
+date-released: 2026-12-12
+keywords:
+  - vehicle routing problem
+  - open vehicle routing problem
+  - pickup and delivery
+  - time windows
+  - backhauls
+  - iterated local search
+  - PyVRP
+  - WebAssembly
+  - education
+references:
+  - type: article
+    authors:
+      - family-names: Wouda
+        given-names: Niels A.
+      - family-names: Lan
+        given-names: Leon
+      - family-names: Kool
+        given-names: Wouter
+    title: "PyVRP: A High-Performance VRP Solver Package"
+    journal: "INFORMS Journal on Computing"
+    volume: 36
+    issue: 4
+    year: 2024
+    doi: 10.1287/ijoc.2023.0055

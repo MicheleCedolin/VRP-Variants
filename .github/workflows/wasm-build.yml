@@ -20,6 +20,7 @@ on:
       - "app/**"
       - "scripts/export_examples.py"
       - "scripts/ci_app_parity.sh"
+      - "scripts/make_sw.py"
       - "PYVRP_PIN"
       - ".github/workflows/wasm-build.yml"
   workflow_dispatch:
@@ -138,6 +139,9 @@ jobs:
           node wasm/test/model.test.mjs app 2>&1 | tee -a build/count-test.log
           npm install --no-save --no-package-lock --prefix wasm/test puppeteer-core 2>&1 | tail -2
           google-chrome --version | tee build/chrome-version.txt
+          # the offline test needs the service worker the deployed site gets (it is not committed: it lists the engine files built here)
+          python3 -I scripts/make_sw.py app
+          node wasm/test/sw.test.mjs app 2>&1 | tee -a build/count-test.log
           CHROME_PATH="$(command -v google-chrome)" node wasm/test/ui-chrome.mjs app build/app-expected.json build/ui 2>&1 | tee build/ui-test.log
 
       - name: Assemble site
@@ -145,6 +149,7 @@ jobs:
         run: |
           mkdir site
           cp -r app/*.html app/assets app/examples site/
+          python3 -I scripts/make_sw.py site
           touch site/.nojekyll
           find site -type f | sort | xargs ls -l | awk '{print $5, $9}'
 

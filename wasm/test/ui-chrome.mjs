@@ -282,6 +282,46 @@ try {
   else if (learn.missing.length) fail("Learn page has broken in-page links: " + learn.missing.join(" "));
   else if (!/Wouda, Lan, and Kool|Wouda, N\. A\., Lan, L\., and Kool/.test(learn.text)) fail("Learn page lacks the PyVRP reference");
   else ok("Learn page reached from the Solver; sections and references present");
+
+  // ---- 6. offline: the service worker (scripts/make_sw.py) holds every app file; with the network off the page
+  //         still loads, the engine runs and the Learn page opens
+  const swSource = await readFile(path.join(siteDir, "sw.js"), "utf8").catch(() => "");
+  const wantFiles = swSource ? JSON.parse(/const FILES = (\[[\s\S]*?\]);/.exec(swSource)[1]).length : 0;
+  if (!wantFiles) fail("sw.js missing: run scripts/make_sw.py on the site directory first");
+  else {
+    await page.goto(base + "index.html");
+    await page.waitForFunction("navigator.serviceWorker.controller !== null", { timeout: 60000 });
+    let cached = 0;
+    for (let t = 0; t < 120 && cached !== wantFiles; t++) {
+      cached = await page.evaluate(async () => {
+        const keys = await caches.keys();
+        return keys.length ? (await (await caches.open(keys[0])).keys()).length : 0;
+      });
+      if (cached !== wantFiles) await new Promise((r) => setTimeout(r, 500));
+    }
+    if (cached !== wantFiles) fail(`service worker cache holds ${cached} of ${wantFiles} files`);
+    else {
+      await page.setOfflineMode(true);
+      await page.reload();
+      await page.waitForFunction("document.body.dataset.state === 'idle' && !document.getElementById('solveBtn').disabled", { timeout: 60000 });
+      await setVal("#seed", 1);
+      await setVal("#timeLimit", 60);
+      await setVal("#maxIter", 300);
+      await page.click("#solveBtn");
+      await finish(60000);
+      const off = {
+        state: await page.evaluate(() => document.body.dataset.state),
+        rows: await page.$$eval("#routesTable tbody tr", (r) => r.length),
+        iters: await text("#fIter"),
+      };
+      await page.goto(base + "learn.html");
+      const learnOffline = await page.$eval("main.learn h1", (e) => e.textContent).catch(() => "");
+      await page.setOfflineMode(false);
+      if (off.state !== "done" || !off.rows || off.iters !== "300") fail(`offline solve: ${JSON.stringify(off)}`);
+      else if (!/Learn/.test(learnOffline)) fail("Learn page not served offline");
+      else ok(`offline: ${wantFiles} files cached; the page loaded and solved (${off.rows} routes, 300 iterations) with the network off; Learn page served`);
+    }
+  }
 } catch (e) {
   fail("test aborted: " + e.message);
   try { await (await browser.pages())[1]?.screenshot({ path: path.join(outDir, "ui-abort.png") }); } catch {}

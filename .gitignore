@@ -6,3 +6,5 @@ node_modules/
 app/assets/engine/
 __pycache__/
 *.pyc
+
+app/sw.js

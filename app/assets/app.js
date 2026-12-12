@@ -1,4 +1,5 @@
 // Main thread: instance selection, controls, the solving worker, live results.
+import "./offline.js";
 import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, splitFleetCost, fleetFirstCost, visitLabel } from "./model.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
 import { count } from "./count.js";

@@ -52,6 +52,6 @@ The same steps run in GitHub Actions on every change under `wasm/`.
 
 ## License and citation
 
-MIT, see `LICENSE`. This project compiles PyVRP (MIT, see `THIRD_PARTY_NOTICES.md`); please also cite Wouda, Lan and Kool (2024), *PyVRP: A High-Performance VRP Solver Package*, INFORMS Journal on Computing 36(4), [doi:10.1287/ijoc.2023.0055](https://doi.org/10.1287/ijoc.2023.0055).
+MIT, see `LICENSE`. Cite this software with `CITATION.cff` (GitHub's "Cite this repository"); the DOI will be added after the first release is archived on Zenodo (`.zenodo.json` holds the metadata). The site works offline once it has been opened online: a service worker (`scripts/make_sw.py`, generated at deploy time) keeps the app files on the device. This project compiles PyVRP (MIT, see `THIRD_PARTY_NOTICES.md`); please also cite Wouda, Lan and Kool (2024), *PyVRP: A High-Performance VRP Solver Package*, INFORMS Journal on Computing 36(4), [doi:10.1287/ijoc.2023.0055](https://doi.org/10.1287/ijoc.2023.0055).
 
 Author: Michele Cedolin, [michelecedolin.com](https://michelecedolin.com).
