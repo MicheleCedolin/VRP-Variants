@@ -81,11 +81,16 @@ jobs:
             echo "- node: $(cat build/node-version.txt 2>/dev/null || echo n/a)"
             echo "- wasm bytes: $(stat -c %s build/wasm/pyvrp_smoke.wasm 2>/dev/null || echo n/a)"
             echo "- js glue bytes: $(stat -c %s build/wasm/pyvrp_smoke.mjs 2>/dev/null || echo n/a)"
+            echo
+            echo "## distinct compiler errors in wasm.log"
+            echo '```'
+            grep -h "error:" build/wasm.log 2>/dev/null | sed 's#.*/pyvrp-src/##' | sort | uniq -c | sort -rn | head -40 || true
+            echo '```'
             for f in native.log wasm.log smoke-test.log; do
               echo
-              echo "## $f (last 60 lines)"
+              echo "## $f (last 40 lines)"
               echo '```'
-              tail -n 60 "build/$f" 2>/dev/null || echo "(missing)"
+              tail -n 40 "build/$f" 2>/dev/null || echo "(missing)"
               echo '```'
             done
           } > build/report.md

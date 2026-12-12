@@ -15,7 +15,16 @@ JOBS="${JOBS:-$(nproc)}"
 
 case "$MODE" in
   native) CXX="${CXX:-g++}"; EXTRA="" ;;
-  wasm)   CXX="${CXX:-em++}"; EXTRA="-fwasm-exceptions" ;;
+  wasm)
+    # Emscripten ships a recent libc++, which no longer includes <algorithm>, <vector>, ... transitively.
+    # PyVRP v0.14.1 relies on libstdc++ doing so, so the headers are force-included instead of patching PyVRP.
+    CXX="${CXX:-em++}"
+    EXTRA="-fwasm-exceptions"
+    for h in algorithm array cmath cstddef cstdint functional iostream limits map memory numeric optional \
+             set sstream stdexcept string unordered_map unordered_set utility vector; do
+      EXTRA="$EXTRA -include $h"
+    done
+    ;;
   *) echo "unknown mode: $MODE" >&2; exit 2 ;;
 esac
 
