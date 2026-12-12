@@ -3,3 +3,4 @@ pyvrp-src/
 node_modules/
 *.log
 .DS_Store
+app/assets/engine/

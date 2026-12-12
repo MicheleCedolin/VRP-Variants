@@ -37,6 +37,7 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -242,6 +243,176 @@ struct PvResult
     bool feasible = false;
 };
 
+// A running solve (pyvrp.solve + IteratedLocalSearch state). It can be advanced in
+// slices with step(), which lets a host (a Web Worker) interleave solving with its
+// own event loop, read progress and stop at any time, without callbacks.
+struct PvSession
+{
+    using Clock = std::chrono::steady_clock;
+
+    ProblemData const &data;
+    Engine engine;
+    PenaltyManager pm;
+    CostEvaluator costEval;
+    SolutionPtr init, best, curr;
+    RingBuffer history;
+    int64_t iters = 0;
+    size_t itersNoImprovement = 0;
+    double setupSeconds = 0;
+    double loopSeconds = 0;
+
+    int64_t *trace = nullptr;  // optional, see PvSolveOptions
+    int64_t traceCapacity = 0;
+    // Called after every iteration; return true to stop the current step().
+    std::function<bool(int64_t iteration, bool newBest)> hook;
+
+    // IteratedLocalSearchParams defaults.
+    static constexpr size_t numItersNoImprovement = 150'000;
+    static constexpr size_t historyLength = 300;
+    static constexpr bool exhaustiveOnBest = true;
+
+    PvSession(ProblemData const &data, uint32_t seed)
+        : data(data),
+          engine(data, seed),
+          pm(data),
+          costEval(pm.costEvaluator()),
+          history(historyLength)
+    {
+        auto const start = Clock::now();
+        engine.addDefaultOperators();
+
+        // Initial solution: random, then an exhaustive search at max penalties.
+        Solution random(data, engine.rng);
+        init = engine.search(random, pm.maxCostEvaluator(), /*exhaustive=*/true);
+        best = init;
+        curr = init;
+        setupSeconds = secondsSince(start);
+    }
+
+    static double secondsSince(Clock::time_point start)
+    {
+        return std::chrono::duration<double>(Clock::now() - start).count();
+    }
+
+    // Runs up to maxIterations iterations (< 0: no limit) and for at most
+    // maxSeconds of wall time in this call (<= 0: no limit). Returns the number
+    // of iterations done. Stopping is checked before every iteration, like
+    // `while not stop(...)` in IteratedLocalSearch.run().
+    int64_t step(int64_t maxIterations, double maxSeconds)
+    {
+        auto const start = Clock::now();
+        int64_t done = 0;
+
+        while (true)
+        {
+            if (maxIterations >= 0 && done >= maxIterations)
+                break;
+            if (maxSeconds > 0 && secondsSince(start) > maxSeconds)
+                break;
+
+            iters++;
+            done++;
+            if (itersNoImprovement == numItersNoImprovement)
+            {
+                history.clear();
+                curr = best;
+                itersNoImprovement = 0;
+            }
+
+            costEval = pm.costEvaluator();
+            auto cand = engine.search(*curr, costEval, /*exhaustive=*/false);
+            pm.registerSolution(*cand);
+            itersNoImprovement++;
+
+            bool newBest = false;
+            if (costEval.cost(*cand) < costEval.cost(*best))
+            {
+                best = cand;
+                itersNoImprovement = 0;
+                newBest = true;
+
+                if (exhaustiveOnBest)
+                {
+                    cand = engine.search(*cand, costEval, /*exhaustive=*/true);
+                    if (cand->isFeasible())
+                        best = cand;
+                }
+            }
+
+            auto candCost = costEval.penalisedCost(*cand);
+            auto currCost = costEval.penalisedCost(*curr);
+
+            // Late-acceptance hill climbing (Burke and Bykov, 2017).
+            auto lateCost = costEval.penalisedCost(*init);
+            auto const late = history.peek();
+            if (late)
+                lateCost = costEval.penalisedCost(*late);
+
+            if (candCost < lateCost || candCost < currCost)
+            {
+                curr = cand;
+                currCost = candCost;
+            }
+
+            if (currCost < lateCost || !late)
+                history.append(curr);
+            else
+                history.skip();
+
+            if (trace && iters <= traceCapacity)
+            {
+                auto *row = trace + 6 * (iters - 1);
+                row[0] = costEval.penalisedCost(*curr).get();
+                row[1] = curr->isFeasible();
+                row[2] = costEval.penalisedCost(*cand).get();
+                row[3] = cand->isFeasible();
+                row[4] = costEval.penalisedCost(*best).get();
+                row[5] = best->isFeasible();
+            }
+
+            if (hook && hook(iters, newBest))
+                break;
+        }
+
+        loopSeconds += secondsSince(start);
+        return done;
+    }
+
+    // Cost of the best solution under zero penalties (Result.cost()); INT64_MAX
+    // if it is infeasible.
+    int64_t bestCost() const
+    {
+        if (!best->isFeasible())
+            return std::numeric_limits<int64_t>::max();
+
+        CostEvaluator zero(std::vector<double>(data.numLoadDimensions(), 0.0), 0, 0);
+        return zero.penalisedCost(*best).get();
+    }
+
+    PvResult *makeResult() const
+    {
+        auto *res = new PvResult();
+        res->iterations = iters;
+        res->runtime = setupSeconds + loopSeconds;
+        res->feasible = best->isFeasible();
+        res->distance = best->distance().get();
+        res->cost = bestCost();
+
+        for (auto const &route : best->routes())
+        {
+            std::vector<int32_t> visits;
+            for (auto const &activity : route)
+                if (activity.isClient())
+                    visits.push_back(static_cast<int32_t>(activity.idx()));
+
+            res->routes.push_back(std::move(visits));
+            res->vehicleTypes.push_back(static_cast<int32_t>(route.vehicleType()));
+        }
+
+        return res;
+    }
+};
+
 extern "C"
 {
 PvInstance *pv_instance_create(int32_t numDepots,
@@ -354,141 +525,32 @@ void pv_instance_free(PvInstance *inst) { delete inst; }
 PvResult *pv_solve(PvInstance const *inst, PvSolveOptions const *opts)
 try
 {
-    using Clock = std::chrono::steady_clock;
-    auto const start = Clock::now();
-    auto const elapsed = [&]
-    { return std::chrono::duration<double>(Clock::now() - start).count(); };
+    PvSession session(*inst->data, opts->seed);
+    session.trace = opts->trace;
+    session.traceCapacity = opts->maxIterations >= 0 ? opts->maxIterations : 0;
 
-    auto const &data = *inst->data;
-
-    // pyvrp.solve(): rng, neighbours, perturbation, local search, operators.
-    Engine engine(data, opts->seed);
-    engine.addDefaultOperators();
-    PenaltyManager pm(data);
-
-    // Initial solution: random, then an exhaustive search at max penalties.
-    Solution random(data, engine.rng);
-    SolutionPtr const init
-        = engine.search(random, pm.maxCostEvaluator(), /*exhaustive=*/true);
-
-    // IteratedLocalSearch.run() with default IteratedLocalSearchParams.
-    size_t const numItersNoImprovement = 150'000;
-    size_t const historyLength = 300;
-    bool const exhaustiveOnBest = true;
-
-    RingBuffer history(historyLength);
-    SolutionPtr best = init;
-    SolutionPtr curr = init;
-    int64_t iters = 0;
-    size_t itersNoImprovement = 0;
-    auto costEval = pm.costEvaluator();
-    auto const maxCost = std::numeric_limits<int64_t>::max();
-
-    bool cancelled = false;
-    while (true)
-    {
-        // Stopping criteria are checked before every iteration, like
-        // `while not stop(cost_eval.cost(best))` (MaxIterations/MaxRuntime).
-        if (opts->maxIterations >= 0 && iters >= opts->maxIterations)
-            break;
-        if (opts->maxSeconds > 0 && elapsed() > opts->maxSeconds)
-            break;
-        if (cancelled)
-            break;
-
-        iters++;
-        if (itersNoImprovement == numItersNoImprovement)
+    auto const start = PvSession::Clock::now();
+    if (opts->progress)
+        session.hook = [&](int64_t iteration, bool newBest)
         {
-            history.clear();
-            curr = best;
-            itersNoImprovement = 0;
-        }
+            if (!newBest
+                && !(opts->progressEvery > 0
+                     && iteration % opts->progressEvery == 0))
+                return false;
 
-        costEval = pm.costEvaluator();
-        auto cand = engine.search(*curr, costEval, /*exhaustive=*/false);
-        pm.registerSolution(*cand);
-        itersNoImprovement++;
+            auto const cost
+                = session.best->isFeasible()
+                      ? session.costEval.penalisedCost(*session.best).get()
+                      : std::numeric_limits<int64_t>::max();
+            return opts->progress(iteration,
+                                  cost,
+                                  PvSession::secondsSince(start),
+                                  opts->progressUser)
+                   != 0;
+        };
 
-        bool newBest = false;
-        if (costEval.cost(*cand) < costEval.cost(*best))
-        {
-            best = cand;
-            itersNoImprovement = 0;
-            newBest = true;
-
-            if (exhaustiveOnBest)
-            {
-                cand = engine.search(*cand, costEval, /*exhaustive=*/true);
-                if (cand->isFeasible())
-                    best = cand;
-            }
-        }
-
-        auto candCost = costEval.penalisedCost(*cand);
-        auto currCost = costEval.penalisedCost(*curr);
-
-        // Late-acceptance hill climbing (Burke and Bykov, 2017).
-        auto lateCost = costEval.penalisedCost(*init);
-        auto const late = history.peek();
-        if (late)
-            lateCost = costEval.penalisedCost(*late);
-
-        if (candCost < lateCost || candCost < currCost)
-        {
-            curr = cand;
-            currCost = candCost;
-        }
-
-        if (currCost < lateCost || !late)
-            history.append(curr);
-        else
-            history.skip();
-
-        if (opts->trace && opts->maxIterations >= 0)
-        {
-            auto *row = opts->trace + 6 * (iters - 1);
-            row[0] = costEval.penalisedCost(*curr).get();
-            row[1] = curr->isFeasible();
-            row[2] = costEval.penalisedCost(*cand).get();
-            row[3] = cand->isFeasible();
-            row[4] = costEval.penalisedCost(*best).get();
-            row[5] = best->isFeasible();
-        }
-
-        if (opts->progress
-            && (newBest
-                || (opts->progressEvery > 0 && iters % opts->progressEvery == 0)))
-            cancelled = opts->progress(iters,
-                                       best->isFeasible()
-                                           ? costEval.penalisedCost(*best).get()
-                                           : maxCost,
-                                       elapsed(),
-                                       opts->progressUser)
-                        != 0;
-    }
-
-    auto *res = new PvResult();
-    res->iterations = iters;
-    res->runtime = elapsed();
-    res->feasible = best->isFeasible();
-    res->distance = best->distance().get();
-
-    // Result.cost(): cost under zero penalties, inf if infeasible.
-    CostEvaluator zero(std::vector<double>(data.numLoadDimensions(), 0.0), 0, 0);
-    res->cost = best->isFeasible() ? zero.penalisedCost(*best).get() : maxCost;
-
-    for (auto const &route : best->routes())
-    {
-        std::vector<int32_t> visits;
-        for (auto const &activity : route)
-            if (activity.isClient())
-                visits.push_back(static_cast<int32_t>(activity.idx()));
-
-        res->routes.push_back(std::move(visits));
-        res->vehicleTypes.push_back(static_cast<int32_t>(route.vehicleType()));
-    }
-
-    return res;
+    session.step(opts->maxIterations, opts->maxSeconds);
+    return session.makeResult();
 }
 catch (std::exception const &e)
 {
@@ -500,6 +562,45 @@ catch (...)
     lastError = "unknown error";
     return nullptr;
 }
+
+PvSession *pv_session_create(PvInstance const *inst, uint32_t seed)
+try
+{
+    return new PvSession(*inst->data, seed);
+}
+catch (std::exception const &e)
+{
+    lastError = e.what();
+    return nullptr;
+}
+catch (...)
+{
+    lastError = "unknown error";
+    return nullptr;
+}
+
+int64_t pv_session_step(PvSession *s, int64_t maxIterations, double maxSeconds)
+try
+{
+    return s->step(maxIterations, maxSeconds);
+}
+catch (std::exception const &e)
+{
+    lastError = e.what();
+    return -1;
+}
+catch (...)
+{
+    lastError = "unknown error";
+    return -1;
+}
+
+int64_t pv_session_iterations(PvSession const *s) { return s->iters; }
+int32_t pv_session_best_feasible(PvSession const *s) { return s->best->isFeasible(); }
+int64_t pv_session_best_cost(PvSession const *s) { return s->bestCost(); }
+double pv_session_runtime(PvSession const *s) { return s->setupSeconds + s->loopSeconds; }
+PvResult *pv_session_result(PvSession const *s) { return s->makeResult(); }
+void pv_session_free(PvSession *s) { delete s; }
 
 PvResult *pv_solve_simple(PvInstance const *inst,
                           uint32_t seed,

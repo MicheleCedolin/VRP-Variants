@@ -1,0 +1,161 @@
+// End-to-end test of the browser app in headless Chrome (puppeteer-core).
+//   node ui-chrome.mjs <site dir> <expected.json> <out dir>
+// <site dir> is the app as deployed (index.html, assets/, examples/, assets/engine/vrp_engine.*).
+// <expected.json> comes from scripts/ci_app_parity.sh (costs the native engine gives at fixed seed and
+// iteration count); the page must reproduce them when it solves with the same limits.
+// Writes <out dir>/ui-report.json and screenshots; exit status 1 on any failure.
+import http from "node:http";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import path from "node:path";
+import puppeteer from "puppeteer-core";
+
+const [siteDir, expectedPath, outDir] = process.argv.slice(2);
+const expected = JSON.parse(await readFile(expectedPath, "utf8"));
+const index = JSON.parse(await readFile(path.join(siteDir, "examples/index.json"), "utf8"));
+await mkdir(outDir, { recursive: true });
+
+const types = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript", ".css": "text/css",
+  ".wasm": "application/wasm", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2",
+  ".woff": "font/woff", ".ttf": "font/ttf", ".txt": "text/plain", ".webmanifest": "application/manifest+json" };
+const root = path.resolve(siteDir);
+const server = http.createServer(async (req, res) => {
+  const file = path.join(root, decodeURIComponent(new URL(req.url, "http://x").pathname));
+  if (!file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
+  try {
+    const body = await readFile(file);
+    res.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" });
+    res.end(body);
+  } catch { res.writeHead(404).end(); }
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${server.address().port}/`;
+
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome",
+  headless: true,
+  args: ["--no-sandbox", "--disable-gpu"],
+});
+
+const report = { cases: [], problems: [], console: [] };
+const fail = (msg) => { report.problems.push(msg); console.log("FAIL", msg); };
+const ok = (msg) => console.log("OK  ", msg);
+
+try {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1280, height: 1500 });
+  page.on("console", (m) => { report.console.push(`${m.type()}: ${m.text()}`); if (m.type() === "error") fail("console error: " + m.text()); });
+  page.on("pageerror", (e) => fail("page error: " + e.message));
+  page.on("requestfailed", (r) => fail("request failed: " + r.url() + " " + r.failure()?.errorText));
+  page.on("response", (r) => { if (r.status() >= 400) fail(`HTTP ${r.status()} ${r.url()}`); });
+
+  await page.goto(base + "index.html");
+  await page.waitForFunction("document.body.dataset.state === 'idle' && !document.getElementById('solveBtn').disabled",
+                             { timeout: 60000 });
+  ok("page loaded, engine ready, first example selected");
+
+  const text = (sel) => page.$eval(sel, (e) => e.textContent.trim());
+  const setVal = (sel, v) => page.$eval(sel, (e, val) => { e.value = val; }, String(v));
+  const finish = (ms = 180000) => page.waitForFunction(
+    "['done','infeasible','error'].includes(document.body.dataset.state)", { timeout: ms });
+
+  // ---- 1. every bundled example, iteration-limited: must equal the native engine
+  const cards = await page.$$(".card");
+  if (cards.length !== index.length) fail(`${cards.length} example cards, expected ${index.length}`);
+  for (let i = 0; i < index.length; i++) {
+    const ex = index[i];
+    const exp = expected[ex.id];
+    if (!exp) { fail(`no expected result for ${ex.id}`); continue; }
+    await cards[i].click();
+    await page.waitForFunction(`document.querySelectorAll('.card')[${i}].getAttribute('aria-checked') === 'true'`, { timeout: 10000 });
+    await page.waitForFunction("!document.getElementById('instInfo').hidden && document.getElementById('solveBtn').disabled === false");
+    await setVal("#seed", exp.seed);
+    await setVal("#timeLimit", 120);
+    await setVal("#maxIter", exp.iters);
+    const t0 = Date.now();
+    await page.click("#solveBtn");
+    await finish();
+    const secs = (Date.now() - t0) / 1000;
+
+    const got = {
+      state: await page.evaluate(() => document.body.dataset.state),
+      cost: await text("#fCost"), routes: await text("#fRoutes"), iters: await text("#fIter"),
+      gap: await text("#fGap"),
+      tableRows: await page.$$eval("#routesTable tbody tr", (r) => r.length),
+      polylines: await page.$$eval("#map polyline", (p) => p.length),
+      status: await text("#status"),
+    };
+    const scale = ex.scale ?? 1;
+    const wantCost = scale > 1 ? (exp.cost / scale).toFixed(1) : exp.cost.toLocaleString("en-US");
+    const problems = [];
+    if (got.state !== "done") problems.push("state " + got.state);
+    if (got.cost !== wantCost) problems.push(`objective ${got.cost} != ${wantCost}`);
+    if (got.routes !== String(exp.routes)) problems.push(`routes ${got.routes} != ${exp.routes}`);
+    if (got.iters !== exp.iters.toLocaleString("en-US")) problems.push(`iterations ${got.iters} != ${exp.iters}`);
+    if (got.tableRows !== exp.routes) problems.push(`${got.tableRows} table rows`);
+    if (got.polylines !== exp.routes) problems.push(`${got.polylines} map routes`);
+    if (ex.bks && !/%$/.test(got.gap)) problems.push(`gap "${got.gap}"`);
+    report.cases.push({ id: ex.id, seconds: +secs.toFixed(2), ...got, problems });
+    if (problems.length) fail(`${ex.id}: ${problems.join("; ")}`);
+    else ok(`${ex.id}: objective ${got.cost}, ${got.routes} routes, ${got.iters} iterations in ${secs.toFixed(1)} s (equals native)`);
+    await page.screenshot({ path: path.join(outDir, `ui-${ex.id}.png`) });
+  }
+
+  // ---- 2. user table (CSV): feasibility checked from the displayed route table
+  await page.click('.seg button[data-src="csv"]');
+  await setVal("#csvText", ["x,y,demand", "50,50,0", "60,70,4", "75,60,3", "80,40,5", "65,30,2", "40,20,6", "25,35,4",
+    "20,60,3", "30,80,5", "45,75,2", "55,90,4", "85,85,3", "10,10,5"].join("\n"));
+  await setVal("#csvCap", 10);
+  await setVal("#csvVeh", 6);
+  await page.click("#csvUse");
+  await page.waitForFunction("!document.getElementById('instInfo').hidden && /12 customers/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
+  await setVal("#maxIter", 300);
+  await page.click("#solveBtn");
+  await finish();
+  const csvRows = await page.$$eval("#routesTable tbody tr", (rows) => rows.map((r) => [...r.cells].map((c) => c.textContent)));
+  const loads = csvRows.map((r) => r[2].split("/").map((s) => Number(s.replace(/,/g, "").trim())));
+  const served = csvRows.flatMap((r) => r[r.length - 1].split("→").map((s) => Number(s.trim())));
+  const csvProblems = [];
+  if (await page.evaluate(() => document.body.dataset.state) !== "done") csvProblems.push("not solved");
+  if (loads.some(([l, c]) => l > c)) csvProblems.push("a route exceeds the capacity");
+  if (new Set(served).size !== 12 || served.length !== 12) csvProblems.push(`customers served: ${served.length}`);
+  report.cases.push({ id: "csv-table", routes: csvRows.length, problems: csvProblems });
+  if (csvProblems.length) fail("csv-table: " + csvProblems.join("; "));
+  else ok(`csv-table: 12 customers served in ${csvRows.length} routes, capacities respected`);
+  await page.screenshot({ path: path.join(outDir, "ui-csv.png") });
+
+  // a table that cannot be used must leave the page working and say why
+  await setVal("#csvText", "x,y,demand\n0,0,0\n1,1,50\n2,2,3");
+  await page.click("#csvUse");
+  const msg = await text("#loadMsg");
+  if (!/exceeds the vehicle capacity/.test(msg)) fail("capacity error message missing: " + msg);
+  else ok("oversized demand is rejected with a message");
+
+  // ---- 3. stop button: ends quickly, keeps the best solution
+  await page.click('.seg button[data-src="example"]');
+  await (await page.$$(".card"))[0].click();
+  await page.waitForFunction("document.querySelectorAll('.card')[0].getAttribute('aria-checked') === 'true'");
+  await setVal("#maxIter", "");
+  await setVal("#timeLimit", 60);
+  await page.click("#solveBtn");
+  await page.waitForFunction("document.getElementById('fIter').textContent !== '–' && document.getElementById('fRoutes').textContent !== '–'", { timeout: 30000 });
+  const t1 = Date.now();
+  await page.click("#stopBtn");
+  await finish(20000);
+  const stopSecs = (Date.now() - t1) / 1000;
+  const stopStatus = await text("#status");
+  if (!/^Stopped/.test(stopStatus)) fail("stop status: " + stopStatus);
+  else if (stopSecs > 3) fail(`stop took ${stopSecs.toFixed(1)} s`);
+  else ok(`stop button: ${stopStatus} (${stopSecs.toFixed(2)} s)`);
+  report.cases.push({ id: "stop", status: stopStatus, seconds: +stopSecs.toFixed(2) });
+  const dl = await page.$eval("#dlBtn", (b) => b.disabled);
+  if (dl) fail("download button disabled after a solve");
+} catch (e) {
+  fail("test aborted: " + e.message);
+  try { await (await browser.pages())[1]?.screenshot({ path: path.join(outDir, "ui-abort.png") }); } catch {}
+} finally {
+  await writeFile(path.join(outDir, "ui-report.json"), JSON.stringify(report, null, 1));
+  await browser.close();
+  server.close();
+}
+console.log(report.problems.length ? `${report.problems.length} problem(s)` : "all UI checks passed");
+process.exit(report.problems.length ? 1 : 0);

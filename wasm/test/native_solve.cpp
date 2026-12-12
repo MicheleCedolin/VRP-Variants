@@ -1,7 +1,9 @@
 // Native driver for the engine C API: reads an instance in the plain-text
 // format written by scripts/export_instance.py, solves it, prints JSON.
 //
-//   native_solve <instance.txt> <seed> <maxIterations> [trace.csv]
+//   native_solve <instance.txt> <seed> <maxIterations> [trace.csv] [sliced]
+// With "sliced" the solve runs through the session API in slices of 37
+// iterations; the result must equal the single-call result.
 #include "../src/pyvrp_engine.h"
 
 #include <cstdint>
@@ -9,6 +11,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <string>
 #include <vector>
 
 int main(int argc, char **argv)
@@ -82,20 +85,45 @@ int main(int argc, char **argv)
     opts.maxSeconds = 0;
 
     std::vector<int64_t> trace;
-    if (argc > 4 && opts.maxIterations > 0)
+    if (argc > 4 && std::string(argv[4]) != "-" && opts.maxIterations > 0)
     {
         trace.assign(6 * opts.maxIterations, 0);
         opts.trace = trace.data();
     }
 
-    auto *res = pv_solve(inst, &opts);
+    PvResult *res = nullptr;
+    if (argc > 5 && std::string(argv[5]) == "sliced")
+    {
+        auto *session = pv_session_create(inst, opts.seed);
+        if (!session)
+        {
+            std::fprintf(stderr, "session error: %s\n", pv_last_error());
+            return 1;
+        }
+        int64_t left = opts.maxIterations;
+        while (left > 0)
+        {
+            auto const done = pv_session_step(session, left < 37 ? left : 37, 0);
+            if (done < 0)
+            {
+                std::fprintf(stderr, "step error: %s\n", pv_last_error());
+                return 1;
+            }
+            left -= done;
+        }
+        res = pv_session_result(session);
+        pv_session_free(session);
+    }
+    else
+        res = pv_solve(inst, &opts);
+
     if (!res)
     {
         std::fprintf(stderr, "solve error: %s\n", pv_last_error());
         return 1;
     }
 
-    if (argc > 4)
+    if (argc > 4 && std::string(argv[4]) != "-")
     {
         std::ofstream out(argv[4]);
         out << "curr_cost,curr_feas,cand_cost,cand_feas,best_cost,best_feas\n";

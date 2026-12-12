@@ -59,7 +59,7 @@ else
     -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createPyVRP -sENVIRONMENT=web,worker,node \
     -sALLOW_MEMORY_GROWTH=1 -sEXPORTED_FUNCTIONS="$EXPORTS"
 
-  ENGINE_EXPORTS="_malloc,_free,_pv_instance_create,_pv_instance_free,_pv_solve,_pv_solve_simple,_pv_result_free,_pv_result_feasible,\
+  ENGINE_EXPORTS="_malloc,_free,_pv_instance_create,_pv_instance_free,_pv_solve,_pv_solve_simple,_pv_session_create,_pv_session_step,_pv_session_iterations,_pv_session_best_feasible,_pv_session_best_cost,_pv_session_runtime,_pv_session_result,_pv_session_free,_pv_result_free,_pv_result_feasible,\
 _pv_result_cost,_pv_result_distance,_pv_result_iterations,_pv_result_runtime,_pv_result_num_routes,\
 _pv_result_route_length,_pv_result_route,_pv_result_route_vehicle_type,_pv_last_error"
   # shellcheck disable=SC2086

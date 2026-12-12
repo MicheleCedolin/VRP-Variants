@@ -7,13 +7,19 @@ name: wasm-build
 # reproduce the native engine?
 # Milestone 2 / step 1: how fast is the WebAssembly engine compared with native, in Node (V8) and in
 # headless Chrome, for the same seed and iteration count?
-# The report is pushed to the `ci-reports` branch.
+# Milestone 2 / step 3: the browser app (app/) on top of the engine: its own model/engine modules in Node
+# (sliced session == one-shot == native) and the whole page in headless Chrome (examples, CSV table, stop).
+# When everything passed on main, the site is deployed to GitHub Pages (needs Settings > Pages > Source:
+# GitHub Actions). The report is pushed to the `ci-reports` branch.
 
 on:
   push:
     branches: [main]
     paths:
       - "wasm/**"
+      - "app/**"
+      - "scripts/export_examples.py"
+      - "scripts/ci_app_parity.sh"
       - "PYVRP_PIN"
       - ".github/workflows/wasm-build.yml"
   workflow_dispatch:
@@ -43,6 +49,7 @@ jobs:
           mkdir -p build
           git clone --depth 1 --branch "$PYVRP_TAG" https://github.com/PyVRP/PyVRP.git pyvrp-src
           test "$(git -C pyvrp-src rev-parse HEAD)" = "$PYVRP_COMMIT"
+          git clone --depth 1 https://github.com/PyVRP/Instances.git instances-src
           g++ --version | head -1 | tee build/gcc-version.txt
 
       - name: Native reference build
@@ -93,10 +100,46 @@ jobs:
             build/native/native_solve build/wasm/vrp_engine.mjs 1000 \
             $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp $D/SmallVRPSPD.vrp 2>&1 | tee build/parity-wasm.log
 
+      - name: App engine layer in Node (sliced session == one-shot == native)
+        run: |
+          set -o pipefail
+          source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
+          mkdir -p app/assets/engine
+          cp build/wasm/vrp_engine.mjs build/wasm/vrp_engine.wasm app/assets/engine/
+          PYTHON="$PWD/.venv/bin/python" scripts/ci_app_parity.sh \
+            build/native/native_solve app 1000 build/app-expected.json instances-src pyvrp-src/tests/data 2>&1 | tee build/parity-app.log
+
+      - name: Bundled examples are reproducible from the original instance files
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          .venv/bin/python -I scripts/export_examples.py --out build/examples-regen --instances instances-src --tests pyvrp-src/tests/data 2>&1 | tail -3
+          diff -r build/examples-regen app/examples > build/examples-diff.log 2>&1 && echo "identical" | tee build/examples-diff.log || { echo "DIFFERENT (see log)"; head -20 build/examples-diff.log; }
+
+      - name: Browser app in headless Chrome
+        run: |
+          set -o pipefail
+          npm install --no-save --no-package-lock --prefix wasm/test puppeteer-core 2>&1 | tail -2
+          google-chrome --version | tee build/chrome-version.txt
+          CHROME_PATH="$(command -v google-chrome)" node wasm/test/ui-chrome.mjs app build/app-expected.json build/ui 2>&1 | tee build/ui-test.log
+
+      - name: Assemble site
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir site
+          cp -r app/index.html app/assets app/examples site/
+          touch site/.nojekyll
+          find site -type f | sort | xargs ls -l | awk '{print $5, $9}'
+
+      - name: Upload site for GitHub Pages
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
       - name: Speed, native vs WASM in Node and Chrome
         run: |
           set -o pipefail
-          git clone --depth 1 https://github.com/PyVRP/Instances.git instances-src
           B=build/bench-site
           .venv/bin/python -I scripts/bench_prepare.py --out $B --repeats 3 \
             PR11A:pyvrp-src/tests/data/PR11A.vrp:dimacs:3000 \
@@ -108,8 +151,6 @@ jobs:
           ( source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
             node wasm/test/bench.mjs $B/vrp_engine.mjs $B/cases.json build/bench-node.json ) 2>&1 | tee build/bench-node.log || true
           # Headless Chrome (preinstalled on the runner) driven by puppeteer-core, system Node
-          npm install --no-save --no-package-lock --prefix wasm/test puppeteer-core 2>&1 | tail -2 || true
-          google-chrome --version | tee build/chrome-version.txt
           CHROME_PATH="$(command -v google-chrome)" node wasm/test/bench-chrome.mjs $B build/bench-chrome.json 2>&1 | tee build/bench-chrome.log || true
           .venv/bin/python -I scripts/bench_table.py --site $B --native build/native/native_solve \
             --node build/bench-node.json --chrome build/bench-chrome.json \
@@ -135,6 +176,16 @@ jobs:
             echo "## distinct compiler errors in wasm.log"
             echo '```'
             grep -h "error:" build/wasm.log 2>/dev/null | sed 's#.*/pyvrp-src/##' | sort | uniq -c | sort -rn | head -40 || true
+            echo '```'
+            echo
+            echo "## browser app"
+            echo
+            echo "- examples vs original files: $(head -1 build/examples-diff.log 2>/dev/null || echo n/a)"
+            echo '```'
+            tail -n 20 build/parity-app.log 2>/dev/null || echo "(missing)"
+            echo '```'
+            echo '```'
+            tail -n 30 build/ui-test.log 2>/dev/null || echo "(missing)"
             echo '```'
             echo
             echo "## speed: native vs WASM (same seed and iterations; median of 3 runs, first run in brackets)"
@@ -163,9 +214,31 @@ jobs:
           else
             git checkout -q --orphan ci-reports
           fi
-          mkdir -p reports
+          mkdir -p reports artifacts reports/ui
           cp "$GITHUB_WORKSPACE/build/report.md" "reports/wasm-build-${{ github.run_number }}.md"
           cp "$GITHUB_WORKSPACE/build/report.md" reports/latest.md
-          git add reports
+          # latest engine build and UI screenshots, for looking at the app locally
+          cp "$GITHUB_WORKSPACE"/build/wasm/vrp_engine.mjs "$GITHUB_WORKSPACE"/build/wasm/vrp_engine.wasm artifacts/ 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE"/build/ui/*.png "$GITHUB_WORKSPACE"/build/ui/ui-report.json reports/ui/ 2>/dev/null || true
+          git add reports artifacts
           git commit -q -m "wasm-build report #${{ github.run_number }}"
-          git push -q origin ci-reports
+          for i in 1 2 3; do
+            git push -q origin ci-reports && break
+            git pull -q --rebase origin ci-reports
+          done
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    # A failure here (typically: Pages is not enabled yet) must not hide that the tests passed.
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

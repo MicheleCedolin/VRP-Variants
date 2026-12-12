@@ -21,6 +21,7 @@ extern "C" {
 
 typedef struct PvInstance PvInstance;
 typedef struct PvResult PvResult;
+typedef struct PvSession PvSession;
 
 // Number of int64 fields per vehicle type in `vehicleTypes` (see below).
 #define PV_VT_FIELDS 10
@@ -88,6 +89,26 @@ PvResult *pv_solve_simple(PvInstance const *inst,
                           int64_t maxIterations,
                           double maxSeconds,
                           int64_t *trace);
+
+// ---- Sessions: the same solver, advanced in slices by the host.
+// Used by the browser app: a Web Worker calls pv_session_step() for ~100 ms at a
+// time, reads progress between slices and can stop whenever it wants.
+
+// Builds the search state and the initial solution (same RNG order as pv_solve).
+PvSession *pv_session_create(PvInstance const *inst, uint32_t seed);
+
+// Runs up to maxIterations iterations (< 0: no limit) and for at most maxSeconds
+// of wall time in this call (<= 0: no limit). Returns the iterations done, or -1
+// on error (pv_last_error()). Calling it repeatedly gives exactly the same search
+// as one long call.
+int64_t pv_session_step(PvSession *s, int64_t maxIterations, double maxSeconds);
+
+int64_t pv_session_iterations(PvSession const *s);
+int32_t pv_session_best_feasible(PvSession const *s);
+int64_t pv_session_best_cost(PvSession const *s);  // INT64_MAX if infeasible
+double pv_session_runtime(PvSession const *s);     // seconds in create + step
+PvResult *pv_session_result(PvSession const *s);   // snapshot of the best solution
+void pv_session_free(PvSession *s);
 
 void pv_result_free(PvResult *res);
 

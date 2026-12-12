@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- No third-party hosts: scripts, styles, data, the WebAssembly engine and the worker all come from this site.
+     'wasm-unsafe-eval' is only needed to compile the engine; nothing is sent anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>VRP Variants · routing with time windows, several depots and mixed fleets</title>
+<meta name="description" content="Solve vehicle routing variants in your browser: time windows, multiple depots, heterogeneous fleets. Runs the PyVRP search compiled to WebAssembly; nothing is uploaded.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#1b1a17">
+<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/family.css">
+</head>
+<body>
+<div class="fam-bar"><div class="fam-in"><a class="fam-home" href="https://michelecedolin.com/"><span class="fam-mono" aria-hidden="true">MC</span>Michele Cedolin</a><span class="fam-desk">Research software</span><div class="fam-apps" role="navigation" aria-label="Other tools"><a href="https://michelecedolin.com/VRP-Learn/">VRP Solver</a><a href="index.html" aria-current="page">VRP Variants</a></div></div></div>
+<nav>
+  <span class="brand fam-name"><svg class="fam-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 13 L5 9 L7 3.5 L11.5 6 Z M12 13 L19 10 L20 17 L14 19.5 Z"/><rect class="d" x="9.5" y="10.5" width="5" height="5"/></svg>VRP Variants</span>
+  <a class="active" href="index.html">Solver</a>
+  <a href="https://github.com/MicheleCedolin/VRP-Variants">GitHub</a>
+</nav>
+<main>
+  <h1>Vehicle routing variants</h1>
+  <p class="lead">Route a fleet under time windows, from several depots, or with vehicles of different size and cost. Pick an example or paste your own table, press Solve and watch the routes improve. Everything runs in your browser; nothing is uploaded.</p>
+  <p class="note" id="engineNote">Early version. The search is <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> 0.14.1 (iterated local search), compiled to WebAssembly and checked to give the same results as the Python package for the same seed. Capacitated, time-window, multi-depot and heterogeneous-fleet problems are supported; open routes and pickup-and-delivery variants are planned.</p>
+
+  <div class="app">
+    <div class="controls">
+      <section class="panel" aria-labelledby="h-inst">
+        <h2 id="h-inst">1 · Instance</h2>
+        <div class="seg" role="group" aria-label="Instance source">
+          <button type="button" class="on" data-src="example" aria-pressed="true">Example</button>
+          <button type="button" data-src="csv" aria-pressed="false">Your table</button>
+        </div>
+        <div id="boxExample">
+          <div class="cards" id="exampleCards" role="radiogroup" aria-label="Examples"></div>
+        </div>
+        <div id="boxCsv" hidden>
+          <p class="small">A table with one row per location: <code>x, y, demand</code> and optionally <code>ready, due, service</code> (time window and service time). The <b>first row is the depot</b>. A header row with these names is recognised.</p>
+          <label class="fld">File <input type="file" id="csvFile" accept=".csv,.txt,text/csv,text/plain"></label>
+          <label class="fld">or paste <textarea id="csvText" rows="5" spellcheck="false" placeholder="x,y,demand&#10;0,0,0&#10;12,5,3&#10;7,18,2"></textarea></label>
+          <div class="row">
+            <label class="fld">Vehicle capacity <input type="number" id="csvCap" min="1" step="1" value="100"></label>
+            <label class="fld">Vehicles <input type="number" id="csvVeh" min="1" step="1" placeholder="as needed"></label>
+          </div>
+          <label class="fld">Distances
+            <select id="csvRound">
+              <option value="round">Euclidean, rounded to an integer</option>
+              <option value="dimacs">Euclidean ×10, truncated (DIMACS)</option>
+            </select>
+          </label>
+          <button type="button" id="csvUse">Use this table</button>
+        </div>
+        <p class="loadmsg" id="loadMsg" role="alert" hidden></p>
+        <div id="instInfo" class="info" hidden></div>
+      </section>
+
+      <section class="panel" aria-labelledby="h-solve">
+        <h2 id="h-solve">2 · Solve</h2>
+        <div class="row">
+          <label class="fld">Time limit (s) <input type="number" id="timeLimit" min="1" max="600" step="1" value="10"></label>
+          <label class="fld">Seed <input type="number" id="seed" min="0" step="1" value="1"></label>
+        </div>
+        <label class="fld">Stop after iterations (optional) <input type="number" id="maxIter" min="1" step="1" placeholder="no limit"></label>
+        <div class="row">
+          <button type="button" id="solveBtn" class="primary" disabled>Solve</button>
+          <button type="button" id="stopBtn" class="secondary" disabled>Stop</button>
+        </div>
+        <p class="status" id="status" aria-live="off">Loading the engine…</p>
+        <p class="sr" id="announce" role="status" aria-live="polite"></p>
+        <p class="small">Same seed and iteration limit give the same routes. A time limit makes the result depend on the speed of your device.</p>
+      </section>
+    </div>
+
+    <div class="results">
+      <section class="panel" aria-labelledby="h-res">
+        <h2 id="h-res">3 · Result</h2>
+        <dl class="figs" id="figs">
+          <div><dt>Objective</dt><dd id="fCost">–</dd></div>
+          <div><dt>Distance</dt><dd id="fDist">–</dd></div>
+          <div><dt>Routes</dt><dd id="fRoutes">–</dd></div>
+          <div><dt>Iterations</dt><dd id="fIter">–</dd></div>
+          <div><dt>Time</dt><dd id="fTime">–</dd></div>
+          <div><dt>Gap to best known</dt><dd id="fGap">–</dd></div>
+        </dl>
+        <figure><svg id="map" role="img" aria-label="Map"></svg></figure>
+        <figure><figcaption>Best cost over time</figcaption><svg id="chart" role="img" aria-label="Convergence chart"></svg></figure>
+        <div class="row">
+          <button type="button" id="dlBtn" class="secondary" disabled>Download solution (JSON)</button>
+        </div>
+        <details id="routesBox" hidden>
+          <summary>Routes</summary>
+          <div class="tablewrap"><table id="routesTable"></table></div>
+        </details>
+      </section>
+    </div>
+  </div>
+
+  <p class="small refs" id="refs"></p>
+</main>
+<div class="fam-foot"><span class="fam-mono" aria-hidden="true">MC</span><span>Research software by <a href="https://michelecedolin.com/">Michele Cedolin</a></span><span class="fam-links"><a href="index.html">Solver</a><a href="https://github.com/MicheleCedolin/VRP-Variants">GitHub</a><a href="https://michelecedolin.com/">michelecedolin.com</a></span><span class="fam-contact">Search engine: <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> (MIT), Wouda, Lan and Kool (2024), <i>INFORMS Journal on Computing</i> 36(4), <a href="https://doi.org/10.1287/ijoc.2023.0055">doi:10.1287/ijoc.2023.0055</a>. Results here are results of VRP Variants, not of PyVRP.</span><span class="fam-privacy">No cookies, no tracking, nothing leaves your device.</span></div>
+<script type="module" src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "X-n101-k25",
+  "name": "X-n101-k25 (100 customers)",
+  "variant": "CVRP",
+  "reference": "Uchoa, E. et al. (2017). New benchmark instances for the capacitated vehicle routing problem. European Journal of Operational Research 257(3), 845-858.",
+  "doi": "10.1016/j.ejor.2016.08.012",
+  "scale": 1,
+  "bks": 27591,
+  "clients": 100,
+  "depots": 1,
+  "vehicleTypes": 1,
+  "file": "X-n101-k25.json",
+  "bytes": 3815,
+  "matrices": "formula"
+ },
+ {
+  "id": "RC208",
+  "name": "Solomon RC208 (100 customers, time windows)",
+  "variant": "VRPTW",
+  "reference": "Solomon, M. M. (1987). Algorithms for the vehicle routing and scheduling problems with time window constraints. Operations Research 35(2), 254-265.",
+  "doi": "10.1287/opre.35.2.254",
+  "scale": 10,
+  "bks": 7761,
+  "clients": 100,
+  "depots": 1,
+  "vehicleTypes": 1,
+  "file": "RC208.json",
+  "bytes": 4067,
+  "matrices": "formula"
+ },
+ {
+  "id": "PR11A",
+  "name": "PR11A (360 customers, 4 depots, time windows)",
+  "variant": "MDVRPTW",
+  "reference": "Vidal, T. et al. (2013). A hybrid genetic algorithm with adaptive diversity management for a large class of vehicle routing problems with time-windows. Computers & Operations Research 40(1), 475-489.",
+  "doi": "10.1016/j.cor.2012.07.018",
+  "scale": 10,
+  "bks": null,
+  "clients": 360,
+  "depots": 4,
+  "vehicleTypes": 4,
+  "file": "PR11A.json",
+  "bytes": 15104,
+  "matrices": "formula"
+ },
+ {
+  "id": "X101-FSMFD",
+  "name": "X101-FSMFD (100 customers, heterogeneous fleet)",
+  "variant": "HFVRP",
+  "reference": "Pessoa, A. et al. (2018). A generic exact solver for vehicle routing and related problems. Heterogeneous fleet instances built on the X set of Uchoa et al. (2017).",
+  "doi": "10.1016/j.ejor.2018.05.001",
+  "scale": 1,
+  "bks": null,
+  "clients": 100,
+  "depots": 1,
+  "vehicleTypes": 5,
+  "file": "X101-FSMFD.json",
+  "bytes": 4044,
+  "matrices": "formula"
+ }
+]

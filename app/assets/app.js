@@ -1,0 +1,310 @@
+// Main thread: instance selection, controls, the solving worker, live results.
+import { csvToDoc, features, buildMatrices, routeStats } from "./model.js";
+import { drawMap, drawChart, fmt } from "./viz.js";
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids);
+  return n;
+};
+
+const state = {
+  doc: null, matrices: null, examples: [], engineReady: false, running: false,
+  worker: null, points: [], result: null, run: null,
+};
+
+// ---------- number formatting in the instance's own units ----------
+const scaled = (v, scale) => (v === null || v === undefined ? "–" : scale > 1 ? (v / scale).toFixed(1) : fmt(v));
+const sec = (v) => v.toFixed(v < 10 ? 2 : 1) + " s";
+
+function setStatus(text, error = false) {
+  const s = $("status");
+  s.textContent = text;
+  s.classList.toggle("err", error);
+}
+const announce = (text) => { $("announce").textContent = text; };
+function setState(name) { document.body.dataset.state = name; }
+
+function updateButtons() {
+  const ready = state.engineReady && state.doc && !state.running;
+  $("solveBtn").disabled = !ready;
+  $("stopBtn").disabled = !state.running;
+  document.querySelectorAll(".card, #csvUse, .seg button").forEach((b) => { b.disabled = state.running; });
+}
+
+// ---------- instance ----------
+function showMessage(text) {
+  const m = $("loadMsg");
+  m.hidden = !text;
+  m.textContent = text || "";
+}
+
+function setDoc(doc) {
+  state.doc = doc;
+  state.matrices = buildMatrices(doc);
+  state.points = [];
+  state.result = null;
+  showMessage("");
+
+  const info = $("instInfo");
+  info.hidden = false;
+  info.replaceChildren(
+    el("div", {}, `${doc.nc} customers, ${doc.nd} depot${doc.nd > 1 ? "s" : ""}, ${doc.vehicleTypes.length} vehicle type${doc.vehicleTypes.length > 1 ? "s" : ""}`),
+    el("div", { className: "chips" }, ...[doc.variant, ...features(doc)].filter(Boolean).map((t) => el("span", { className: "chip" }, t))),
+    el("div", {}, doc.bks ? `Best known objective: ${scaled(doc.bks, doc.scale)}` : "No best-known value is shown for this instance."),
+  );
+
+  const refs = $("refs");
+  refs.replaceChildren();
+  if (doc.reference) {
+    refs.append("Instance: " + doc.reference + " ");
+    if (doc.doi) refs.append(el("a", { href: "https://doi.org/" + doc.doi, rel: "noopener" }, "doi:" + doc.doi));
+  }
+
+  resetResults();
+  drawMap($("map"), doc, []);
+  drawChart($("chart"), [], null, 1);
+  updateButtons();
+  setState("idle");
+  if (state.engineReady) setStatus("Ready.");
+}
+
+function resetResults() {
+  for (const id of ["fCost", "fDist", "fRoutes", "fIter", "fTime", "fGap"]) $(id).textContent = "–";
+  $("dlBtn").disabled = true;
+  $("routesBox").hidden = true;
+}
+
+async function loadExample(entry, card) {
+  try {
+    showMessage("");
+    const r = await fetch("examples/" + entry.file);
+    if (!r.ok) throw new Error(r.status + " " + r.statusText);
+    const doc = await r.json();
+    document.querySelectorAll(".card").forEach((c) => c.setAttribute("aria-checked", String(c === card)));
+    setDoc(doc);
+  } catch (e) {
+    showMessage("The example could not be loaded: " + e.message);
+  }
+}
+
+async function initExamples() {
+  try {
+    const r = await fetch("examples/index.json");
+    if (!r.ok) throw new Error(r.status + " " + r.statusText);
+    state.examples = await r.json();
+  } catch (e) {
+    showMessage("The list of examples could not be loaded: " + e.message);
+    return;
+  }
+  const box = $("exampleCards");
+  const cards = state.examples.map((ex) => {
+    const card = el("button", { type: "button", className: "card", role: "radio" },
+      el("b", {}, ex.name),
+      el("span", {}, `${ex.variant} · ${ex.clients} customers${ex.depots > 1 ? ` · ${ex.depots} depots` : ""}${ex.vehicleTypes > 1 ? ` · ${ex.vehicleTypes} vehicle types` : ""}`));
+    card.setAttribute("aria-checked", "false");
+    card.addEventListener("click", () => loadExample(ex, card));
+    return card;
+  });
+  box.replaceChildren(...cards);
+  if (cards.length) loadExample(state.examples[0], cards[0]);
+}
+
+function useCsv() {
+  try {
+    const doc = csvToDoc($("csvText").value, {
+      capacity: Number($("csvCap").value),
+      vehicles: Number($("csvVeh").value) || 0,
+      rounding: $("csvRound").value,
+      name: "Your table",
+    });
+    document.querySelectorAll(".card").forEach((c) => c.setAttribute("aria-checked", "false"));
+    setDoc(doc);
+  } catch (e) {
+    showMessage(e.message);
+  }
+}
+
+function initInstanceSource() {
+  document.querySelectorAll(".seg button").forEach((b) =>
+    b.addEventListener("click", () => {
+      const csv = b.dataset.src === "csv";
+      document.querySelectorAll(".seg button").forEach((x) => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-pressed", String(x === b));
+      });
+      $("boxExample").hidden = csv;
+      $("boxCsv").hidden = !csv;
+    }));
+  $("csvUse").addEventListener("click", useCsv);
+  $("csvFile").addEventListener("change", async (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    if (f.size > 2_000_000) { showMessage("The file is larger than 2 MB."); return; }
+    $("csvText").value = await f.text();
+  });
+}
+
+// ---------- engine worker ----------
+function startWorker() {
+  const w = new Worker("assets/worker.js", { type: "module" });
+  w.onmessage = (ev) => onWorker(ev.data);
+  w.onerror = (ev) => {
+    state.running = false;
+    state.engineReady = false;
+    setStatus("The engine could not be started. Your browser may not support WebAssembly in workers.", true);
+    setState("error");
+    updateButtons();
+    ev.preventDefault();
+  };
+  state.worker = w;
+}
+
+function onWorker(msg) {
+  if (msg.type === "ready") {
+    state.engineReady = true;
+    $("engineNote").dataset.engine = msg.engine;
+    if (state.doc) setStatus("Ready.");
+    updateButtons();
+  } else if (msg.type === "progress") {
+    onProgress(msg);
+  } else if (msg.type === "done") {
+    onProgress(msg, true);
+    finish(msg);
+  } else if (msg.type === "error") {
+    state.running = false;
+    setStatus(msg.message, true);
+    announce(msg.message);
+    setState("error");
+    updateButtons();
+  }
+}
+
+function onProgress(msg, final = false) {
+  const { doc } = state;
+  if (msg.result && (msg.result.feasible || final)) state.result = msg.result;
+  if (msg.cost !== null && (!state.points.length || msg.cost < state.points[state.points.length - 1].cost))
+    state.points.push({ t: msg.elapsed, cost: msg.cost });
+
+  $("fCost").textContent = scaled(msg.cost, doc.scale);
+  $("fIter").textContent = fmt(msg.iteration);
+  $("fTime").textContent = sec(msg.elapsed);
+  $("fGap").textContent = msg.cost !== null && doc.bks ? ((100 * (msg.cost - doc.bks)) / doc.bks).toFixed(2) + " %" : "–";
+  if (state.result && (msg.result || final)) renderRoutes(state.result);
+  drawChartNow(msg.elapsed);
+  if (!final) {
+    setStatus(`Solving… ${sec(msg.elapsed)} · ${fmt(msg.iteration)} iterations · ` +
+      (msg.cost === null ? "no feasible solution yet" : `best ${scaled(msg.cost, doc.scale)}`));
+  }
+}
+
+function drawChartNow(elapsed) {
+  const { doc } = state;
+  const f = (v) => (doc.scale > 1 ? v.toFixed(1) : fmt(v));
+  const pts = state.points.map((p) => ({ t: p.t, cost: p.cost / doc.scale }));
+  const limit = state.run ? state.run.timeLimit : elapsed;
+  drawChart($("chart"), pts, doc.bks ? doc.bks / doc.scale : null, state.run && !state.run.maxIterations ? limit : Math.max(elapsed, 1), f);
+}
+
+function renderRoutes(res) {
+  const { doc, matrices } = state;
+  $("fDist").textContent = scaled(res.distance, doc.scale);
+  $("fRoutes").textContent = String(res.routes.length);
+  const colours = drawMap($("map"), doc, res.routes);
+
+  const multi = doc.vehicleTypes.length > 1;
+  const head = el("tr", {}, ...["Route", ...(multi ? ["Vehicle type"] : []), "Customers", "Load / capacity", "Distance", "Visits"].map((h) => el("th", { scope: "col" }, h)));
+  const rows = res.routes.map((r, k) => {
+    const st = routeStats(doc, r, matrices);
+    const visits = el("td", { className: "visits" }, r.visits.map((c) => c + 1).join(" → "));
+    return el("tr", {},
+      el("td", {}, el("span", { className: "sw", style: `background:${colours[k]}` }), String(k + 1)),
+      ...(multi ? [el("td", {}, String(r.vehicleType + 1))] : []),
+      el("td", {}, String(r.visits.length)),
+      el("td", {}, `${fmt(st.load)} / ${fmt(st.capacity)}`),
+      el("td", {}, scaled(st.dist, doc.scale)),
+      visits);
+  });
+  $("routesTable").replaceChildren(el("thead", {}, head), el("tbody", {}, ...rows));
+  $("routesBox").hidden = !rows.length;
+}
+
+function finish(msg) {
+  const { doc } = state;
+  state.running = false;
+  const res = msg.result;
+  state.result = res.feasible ? res : state.result;
+  const text = res.feasible
+    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations. Best objective ${scaled(msg.cost, doc.scale)} with ${res.routes.length} routes.`
+    : `No feasible solution after ${sec(msg.elapsed)}. Try a longer time limit${doc.id === "custom" ? ", more vehicles or a larger capacity" : ""}.`;
+  setStatus(text, !res.feasible);
+  announce(text);
+  $("dlBtn").disabled = !state.result;
+  state.run.final = { cost: msg.cost, iterations: msg.iteration, elapsed: msg.elapsed, stopped: !!msg.stopped };
+  setState(res.feasible ? "done" : "infeasible");
+  updateButtons();
+}
+
+// ---------- solving ----------
+function readNumber(id, { min, max, dflt, integer = true }) {
+  const raw = $(id).value.trim();
+  if (raw === "") return dflt;
+  let v = Number(raw);
+  if (Number.isNaN(v)) return dflt;
+  if (integer) v = Math.floor(v);
+  return Math.min(max, Math.max(min, v));
+}
+
+function solve() {
+  if (!state.doc || !state.engineReady || state.running) return;
+  const seed = readNumber("seed", { min: 0, max: 2 ** 31 - 1, dflt: 1 });
+  const timeLimit = readNumber("timeLimit", { min: 1, max: 600, dflt: 10 });
+  const maxIterations = readNumber("maxIter", { min: 1, max: 1e12, dflt: null });
+  $("seed").value = seed;
+  $("timeLimit").value = timeLimit;
+
+  state.points = [];
+  state.result = null;
+  state.run = { seed, timeLimit, maxIterations };
+  resetResults();
+  drawMap($("map"), state.doc, []);
+  drawChartNow(0);
+  state.running = true;
+  updateButtons();
+  setStatus("Starting…");
+  announce("Solving started.");
+  setState("running");
+  state.worker.postMessage({ type: "solve", doc: state.doc, seed, timeLimit, maxIterations });
+}
+
+function download() {
+  const { doc, result, run } = state;
+  if (!result) return;
+  const payload = {
+    instance: { id: doc.id, name: doc.name, variant: doc.variant, customers: doc.nc, depots: doc.nd, rounding: doc.rounding, scale: doc.scale },
+    engine: $("engineNote").dataset.engine || "PyVRP 0.14.1 (iterated local search), WebAssembly",
+    seed: run.seed, timeLimitSeconds: run.timeLimit, maxIterations: run.maxIterations,
+    iterations: run.final ? run.final.iterations : result.iterations,
+    elapsedSeconds: run.final ? +run.final.elapsed.toFixed(3) : null,
+    objective: result.cost, objectiveInUnits: result.cost !== null ? result.cost / doc.scale : null,
+    distance: result.distance,
+    note: "Costs are integers in the instance's solver units; divide by 'scale' for the usual units. 'customers' are numbered 1..n in instance order.",
+    routes: result.routes.map((r) => ({ vehicleType: r.vehicleType + 1, customers: r.visits.map((c) => c + 1) })),
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+  const a = el("a", { href: url, download: `${doc.id}-seed${run.seed}.json` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ---------- start ----------
+initInstanceSource();
+$("solveBtn").addEventListener("click", solve);
+$("stopBtn").addEventListener("click", () => { if (state.running) state.worker.postMessage({ type: "stop" }); });
+$("dlBtn").addEventListener("click", download);
+updateButtons();
+startWorker();
+initExamples();
