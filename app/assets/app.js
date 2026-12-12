@@ -11,7 +11,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 const state = {
-  doc: null, matrices: null, examples: [], engineReady: false, running: false,
+  base: null, doc: null, matrices: null, examples: [], engineReady: false, running: false,
   worker: null, points: [], result: null, run: null,
 };
 
@@ -32,7 +32,7 @@ function updateButtons() {
   const ready = state.engineReady && state.doc && !state.running;
   $("solveBtn").disabled = !ready;
   $("stopBtn").disabled = !state.running;
-  document.querySelectorAll(".card, #csvUse, .seg button").forEach((b) => { b.disabled = state.running; });
+  document.querySelectorAll(".card, #csvUse, .seg button, #openRoutes").forEach((b) => { b.disabled = state.running; });
 }
 
 // ---------- instance ----------
@@ -42,7 +42,17 @@ function showMessage(text) {
   m.textContent = text || "";
 }
 
-function setDoc(doc) {
+function setDoc(base) {
+  state.base = base;
+  refresh();
+}
+
+// The instance as solved: the loaded one, with open routes if the box is ticked. Best-known values of the
+// closed problem do not apply to open routes, so they are dropped then.
+function refresh() {
+  const base = state.base;
+  const open = $("openRoutes").checked;
+  const doc = { ...base, open, bks: open ? null : base.bks };
   state.doc = doc;
   state.matrices = buildMatrices(doc);
   state.points = [];
@@ -54,7 +64,8 @@ function setDoc(doc) {
   info.replaceChildren(
     el("div", {}, `${doc.nc} customers, ${doc.nd} depot${doc.nd > 1 ? "s" : ""}, ${doc.vehicleTypes.length} vehicle type${doc.vehicleTypes.length > 1 ? "s" : ""}`),
     el("div", { className: "chips" }, ...[doc.variant, ...features(doc)].filter(Boolean).map((t) => el("span", { className: "chip" }, t))),
-    el("div", {}, doc.bks ? `Best known objective: ${scaled(doc.bks, doc.scale)}` : "No best-known value is shown for this instance."),
+    el("div", {}, doc.bks ? `Best known objective: ${scaled(doc.bks, doc.scale)}`
+      : open ? "Best-known values of the closed problem do not apply to open routes." : "No best-known value is shown for this instance."),
   );
 
   const refs = $("refs");
@@ -65,7 +76,7 @@ function setDoc(doc) {
   }
 
   resetResults();
-  drawMap($("map"), doc, []);
+  drawMap($("map"), doc, [], doc.open);
   drawChart($("chart"), [], null, 1);
   updateButtons();
   setState("idle");
@@ -142,6 +153,7 @@ function initInstanceSource() {
       $("boxCsv").hidden = !csv;
     }));
   $("csvUse").addEventListener("click", useCsv);
+  $("openRoutes").addEventListener("change", () => { if (state.base && !state.running) refresh(); });
   $("csvFile").addEventListener("change", async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
@@ -215,7 +227,7 @@ function renderRoutes(res) {
   const { doc, matrices } = state;
   $("fDist").textContent = scaled(res.distance, doc.scale);
   $("fRoutes").textContent = String(res.routes.length);
-  const colours = drawMap($("map"), doc, res.routes);
+  const colours = drawMap($("map"), doc, res.routes, doc.open);
 
   const multi = doc.vehicleTypes.length > 1;
   const head = el("tr", {}, ...["Route", ...(multi ? ["Vehicle type"] : []), "Customers", "Load / capacity", "Distance", "Visits"].map((h) => el("th", { scope: "col" }, h)));
@@ -273,7 +285,7 @@ function solve() {
   state.result = null;
   state.run = { seed, timeLimit, maxIterations };
   resetResults();
-  drawMap($("map"), state.doc, []);
+  drawMap($("map"), state.doc, [], state.doc.open);
   drawChartNow(0);
   state.running = true;
   updateButtons();
@@ -288,7 +300,9 @@ function download() {
   const { doc, result, run } = state;
   if (!result) return;
   const payload = {
-    instance: { id: doc.id, name: doc.name, variant: doc.variant, customers: doc.nc, depots: doc.nd, rounding: doc.rounding, scale: doc.scale },
+    instance: { id: doc.id, name: doc.name, variant: doc.variant, customers: doc.nc, depots: doc.nd, rounding: doc.rounding, scale: doc.scale,
+                openRoutes: !!doc.open },
+    openRoutesNote: doc.open ? "Open routes: the distance and duration from every customer back to the depot are 0, so a route ends at its last customer." : undefined,
     engine: $("engineNote").dataset.engine || "PyVRP 0.14.1 (iterated local search), WebAssembly",
     seed: run.seed, timeLimitSeconds: run.timeLimit, maxIterations: run.maxIterations,
     iterations: run.final ? run.final.iterations : result.iterations,
@@ -300,7 +314,7 @@ function download() {
   };
   count("download-variants");
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
-  const a = el("a", { href: url, download: `${doc.id}-seed${run.seed}.json` });
+  const a = el("a", { href: url, download: `${doc.id}${doc.open ? "-open" : ""}-seed${run.seed}.json` });
   document.body.append(a);
   a.click();
   a.remove();

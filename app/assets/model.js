@@ -11,9 +11,26 @@ const big = (v) => (v === INF ? INT64_MAX : BigInt(Math.round(v)));
 // "euclid" rule: sqrt(dx*dx + dy*dy) on the raw coordinates, then round to the nearest integer
 // or (DIMACS) scale by 10 and truncate. Python verifies this against PyVRP's own matrices
 // for every bundled example (scripts/export_examples.py).
-export function buildMatrices(doc) {
+//
+// Open routes (doc.open, the OVRP convention of the literature): the vehicle ends at its last customer, so
+// every client -> depot distance and duration is 0 (scripts/export_instance.py open_routes() does the same
+// for the Python parity tests).
+function openReturn(mat, doc) {
   const n = doc.nd + doc.nc;
-  const m = doc.matrices;
+  const out = mat.slice();
+  for (let i = doc.nd; i < n; i++) for (let j = 0; j < doc.nd; j++) out[i * n + j] = 0;
+  return out;
+}
+
+export function buildMatrices(doc) {
+  const base = buildClosedMatrices(doc, doc.matrices);
+  if (!doc.open) return base;
+  const dist = openReturn(base.dist, doc);
+  return { dist, dur: base.dur === base.dist ? dist : openReturn(base.dur, doc) };
+}
+
+function buildClosedMatrices(doc, m) {
+  const n = doc.nd + doc.nc;
   if (!m.formula) return { dist: m.dist, dur: m.dur };
 
   const dist = new Array(n * n);
@@ -55,6 +72,7 @@ export function features(doc) {
   if (tw) tags.push("time windows");
   if (doc.pickup.some((p) => p.some((v) => v > 0))) tags.push("pickups");
   if (doc.vehicleTypes.some((v) => v[3] !== 0)) tags.push("fixed vehicle costs");
+  if (doc.open) tags.push("open routes");
   return tags;
 }
 

@@ -24,7 +24,7 @@
 <main>
   <h1>Vehicle routing variants</h1>
   <p class="lead">Route a fleet under time windows, from several depots, or with vehicles of different size and cost. Pick an example or paste your own table, press Solve and watch the routes improve. Everything runs in your browser; nothing is uploaded.</p>
-  <p class="note" id="engineNote">Early version. The search is <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> 0.14.1 (iterated local search) compiled to WebAssembly. On the benchmark instances tested so far it returns exactly the same routes as the Python package for the same seed and iteration limit (the test results are in the repository). Capacitated, time-window, multi-depot and heterogeneous-fleet problems are supported; open routes and pickup-and-delivery variants are planned.</p>
+  <p class="note" id="engineNote">Early version. The search is <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> 0.14.1 (iterated local search) compiled to WebAssembly. On the benchmark instances tested so far it returns exactly the same routes as the Python package for the same seed and iteration limit (the test results are in the repository). Capacitated, time-window, multi-depot, heterogeneous-fleet and open-route problems (a tick box under the instance) are supported; pickup-and-delivery variants are planned.</p>
 
   <div class="app">
     <div class="controls">
@@ -53,6 +53,7 @@
           </label>
           <button type="button" id="csvUse">Use this table</button>
         </div>
+        <label class="chk"><input type="checkbox" id="openRoutes"> Open routes: vehicles do not return to the depot (OVRP)</label>
         <p class="loadmsg" id="loadMsg" role="alert" hidden></p>
         <div id="instInfo" class="info" hidden></div>
       </section>

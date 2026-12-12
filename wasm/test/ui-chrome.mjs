@@ -103,6 +103,50 @@ try {
     await page.screenshot({ path: path.join(outDir, `ui-${ex.id}.png`) });
   }
 
+  // ---- 1b. open routes (tick box): objective equals the native engine with zero return distances;
+  //         the map draws no return leg; for a plain CVRP the objective is the sum of the open route lengths
+  await page.click("#openRoutes");
+  await page.waitForFunction("/open routes/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
+  for (let i = 0; i < index.length; i++) {
+    const ex = index[i];
+    const exp = expected[ex.id + ":open"];
+    if (!exp) { fail(`no expected open-route result for ${ex.id}`); continue; }
+    await (await page.$$(".card"))[i].click();
+    await page.waitForFunction(`document.querySelectorAll('.card')[${i}].getAttribute('aria-checked') === 'true' && document.getElementById('solveBtn').disabled === false`, { timeout: 10000 });
+    const info = await text("#instInfo");
+    const infoProblems = [];
+    if (!/open routes/.test(info)) infoProblems.push("open routes tag missing");
+    if (!/do not apply to open routes/.test(info)) infoProblems.push("best-known note missing");
+    await setVal("#seed", exp.seed);
+    await setVal("#maxIter", exp.iters);
+    await page.click("#solveBtn");
+    await finish();
+    const scale = ex.scale ?? 1;
+    const wantCost = scale > 1
+      ? (exp.cost / scale).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+      : exp.cost.toLocaleString("en-US");
+    const rows = await page.$$eval("#routesTable tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent)));
+    const custCol = ex.vehicleTypes > 1 ? 2 : 1;
+    const pts = await page.$$eval("#map polyline", (p) => p.map((e) => e.getAttribute("points").trim().split(/\s+/).length));
+    const got = { cost: await text("#fCost"), routes: await text("#fRoutes"), gap: await text("#fGap"), state: await page.evaluate(() => document.body.dataset.state) };
+    const problems = [...infoProblems];
+    if (got.state !== "done") problems.push("state " + got.state);
+    if (got.cost !== wantCost) problems.push(`objective ${got.cost} != ${wantCost}`);
+    if (got.routes !== String(exp.routes)) problems.push(`routes ${got.routes} != ${exp.routes}`);
+    if (got.gap !== "–") problems.push(`gap shown with open routes: ${got.gap}`);
+    if (rows.length !== pts.length || rows.some((r, k) => Number(r[custCol]) + 1 !== pts[k])) problems.push("map routes do not end at the last customer");
+    if (ex.id === "X-n101-k25") {
+      const total = rows.reduce((a, r) => a + Number(r[custCol + 2].replace(/,/g, "")), 0);
+      if (String(total) !== got.cost.replace(/,/g, "")) problems.push(`sum of route lengths ${total} != objective ${got.cost}`);
+    }
+    report.cases.push({ id: ex.id + " [open]", ...got, problems });
+    if (problems.length) fail(`${ex.id} [open]: ${problems.join("; ")}`);
+    else ok(`${ex.id} [open]: objective ${got.cost}, ${got.routes} routes (equals native, no return leg drawn)`);
+    if (ex.id === "RC208") await page.screenshot({ path: path.join(outDir, "ui-RC208-open.png") });
+  }
+  await page.click("#openRoutes");
+  await setVal("#maxIter", "");
+
   // ---- 2. user table (CSV): feasibility checked from the displayed route table
   await page.click('.seg button[data-src="csv"]');
   await setVal("#csvText", ["x,y,demand", "50,50,0", "60,70,4", "75,60,3", "80,40,5", "65,30,2", "40,20,6", "25,35,4",

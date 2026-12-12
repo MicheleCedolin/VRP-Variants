@@ -68,6 +68,10 @@ jobs:
           .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
             --instance $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp $D/SmallVRPSPD.vrp \
             --round dimacs --seeds 1 2 --iters 1000 --json build/parity-native.json 2>&1 | tee build/parity-native.log
+          # open routes (OVRP convention: client -> depot distances and durations 0), same comparison
+          .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+            --instance $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp \
+            --round dimacs --seeds 1 2 --iters 1000 --open --json build/parity-native-open.json 2>&1 | tee -a build/parity-native.log
 
       - name: Install Emscripten
         run: |

@@ -12,6 +12,22 @@ import pyvrp
 import vrplib  # noqa: F401  (only used through pyvrp.read)
 
 
+def open_routes(data: pyvrp.ProblemData) -> pyvrp.ProblemData:
+    """Open routes (OVRP convention of the literature): the vehicle ends at its last customer, so every
+    client -> depot distance and duration is 0. The browser app does the same in app/assets/model.js."""
+    import numpy as np
+
+    if data.num_profiles != 1:
+        raise ValueError("only a single routing profile is supported")
+    nd = data.num_depots
+    mats = []
+    for mat in (data.distance_matrix(0), data.duration_matrix(0)):
+        m = np.array(mat).copy()
+        m[nd:, :nd] = 0
+        mats.append(m)
+    return data.replace(distance_matrices=[mats[0]], duration_matrices=[mats[1]])
+
+
 def export(data: pyvrp.ProblemData, path: str) -> None:
     if data.num_profiles != 1:
         raise ValueError("only a single routing profile is supported")
@@ -69,4 +85,7 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
 if __name__ == "__main__":
     src, dst = sys.argv[1], sys.argv[2]
     rounding = sys.argv[3] if len(sys.argv) > 3 else "dimacs"
-    export(pyvrp.read(src, round_func=rounding), dst)
+    data = pyvrp.read(src, round_func=rounding)
+    if len(sys.argv) > 4 and sys.argv[4] == "open":
+        data = open_routes(data)
+    export(data, dst)

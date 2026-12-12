@@ -29,7 +29,7 @@ from pyvrp import solve
 from pyvrp.stop import MaxIterations
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from export_instance import export  # noqa: E402
+from export_instance import export, open_routes  # noqa: E402
 
 
 def run_python(data, seed, iters):
@@ -101,6 +101,8 @@ def main():
     ap.add_argument("--round", default="round", dest="round_func")
     ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3])
     ap.add_argument("--iters", type=int, default=1000)
+    ap.add_argument("--open", action="store_true",
+                    help="open routes: client -> depot distances and durations set to 0 (OVRP)")
     ap.add_argument("--json", help="write all results to this file")
     args = ap.parse_args()
 
@@ -110,6 +112,8 @@ def main():
         for path in args.instance:
             name = os.path.basename(path)
             data = pyvrp.read(path, round_func=args.round_func)
+            if args.open:
+                data = open_routes(data)
             inst = os.path.join(tmp, name + ".txt")
             export(data, inst)
             for seed in args.seeds:
@@ -118,7 +122,7 @@ def main():
                 problems = compare(py, nat)
                 status = "OK  " if not problems else "FAIL"
                 failed += bool(problems)
-                print(f"{status} {name} seed={seed} iters={args.iters} "
+                print(f"{status} {name}{' [open]' if args.open else ''} seed={seed} iters={args.iters} "
                       f"cost={py['cost']} py={py['seconds']:.2f}s "
                       f"native={nat['seconds']:.2f}s")
                 for p in problems:

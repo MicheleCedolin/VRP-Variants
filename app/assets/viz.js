@@ -20,7 +20,7 @@ function colourRanks(centroids, cx, cy) {
   return rank;
 }
 
-export function drawMap(svg, doc, routes) {
+export function drawMap(svg, doc, routes, open = false) {
   const W = 640, H = 440;
   const n = doc.nd + doc.nc;
   const { X, Y } = fitter(doc.x.slice(0, n), doc.y.slice(0, n), W, H, 18);
@@ -38,7 +38,7 @@ export function drawMap(svg, doc, routes) {
 
   routes.forEach((r, k) => {
     const vt = doc.vehicleTypes[r.vehicleType];
-    const pts = [P(vt[1]), ...r.visits.map((c) => P(doc.nd + c)), P(vt[2])];
+    const pts = [P(vt[1]), ...r.visits.map((c) => P(doc.nd + c)), ...(open ? [] : [P(vt[2])])];
     const colour = COL[rank[k] % COL.length];
     body += `<polyline points="${pts.map((p) => n1(p[0]) + "," + n1(p[1])).join(" ")}" fill="none" style="stroke:${colour};stroke-width:2;opacity:.9" stroke-linejoin="round" stroke-linecap="round"/>`;
     r.visits.forEach((c) => used.add(c));

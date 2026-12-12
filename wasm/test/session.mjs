@@ -3,19 +3,22 @@
 //   (a) the one-shot pv_solve_simple call through the same instance, and
 //   (b) the native C++ engine on the instance exported from the .vrp file.
 //
-//   node session.mjs <app dir> <example.json> <seed> <iters> <native.json> [out.json]
+//   node session.mjs <app dir> <example.json> <seed> <iters> <native.json> [out.json] [open]
+// With "open" the document is solved with open routes (client -> depot distances 0).
 //
 // Exit status 1 on any difference. With out.json, appends {id: {cost, routes}} for the UI test.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 
-const [appDir, docPath, seedArg, itersArg, nativePath, outPath] = process.argv.slice(2);
+const [appDir, docPath, seedArg, itersArg, nativePath, outPath, mode] = process.argv.slice(2);
 const seed = Number(seedArg), iters = Number(itersArg);
 const assets = path.resolve(appDir, "assets");
 const { loadEngine, Session, createInstance, readResult } = await import(pathToFileURL(path.join(assets, "engine.js")).href);
 
 const doc = JSON.parse(readFileSync(docPath, "utf8"));
+if (mode === "open") doc.open = true;
+const label = doc.id + (doc.open ? " [open]" : "");
 const M = await loadEngine();
 
 // (a) one-shot
@@ -52,14 +55,14 @@ if (oneShot.iterations !== Number(native.iterations)) problems.push(`iterations:
 same(oneShot.routes.map((r) => r.visits), native.routes, "routes differ from native");
 
 if (problems.length) {
-  console.log(`FAIL ${doc.id} seed=${seed} iters=${iters}`);
+  console.log(`FAIL ${label} seed=${seed} iters=${iters}`);
   for (const p of problems) console.log("  -", p);
   process.exit(1);
 }
-console.log(`OK   ${doc.id} seed=${seed} iters=${iters} slices=${slices} cost=${oneShot.cost} routes=${oneShot.routes.length}`);
+console.log(`OK   ${label} seed=${seed} iters=${iters} slices=${slices} cost=${oneShot.cost} routes=${oneShot.routes.length}`);
 
-if (outPath) {
+if (outPath && outPath !== "-") {
   const all = existsSync(outPath) ? JSON.parse(readFileSync(outPath, "utf8")) : {};
-  all[doc.id] = { seed, iters, cost: oneShot.cost, routes: oneShot.routes.length, distance: oneShot.distance };
+  all[doc.id + (doc.open ? ":open" : "")] = { seed, iters, cost: oneShot.cost, routes: oneShot.routes.length, distance: oneShot.distance };
   writeFileSync(outPath, JSON.stringify(all, null, 1));
 }
