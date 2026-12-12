@@ -1,6 +1,6 @@
-# wasm-build run 15
+# wasm-build run 16
 
-- repository commit: 88c1872f816be3fda0bdc6db2054cba4aa786635
+- repository commit: bfb8af9027f500f0cdc767d8a3718701197c0a43
 - PyVRP: v0.14.1 (a1a9a700e104e53ba908cf81b76a3d9f7132a43c)
 - job status when this step ran: failure
 - gcc: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
@@ -45,11 +45,10 @@ OK   usage counter: only path/event, title, referrer (page views) are sent; noth
 OK   backhaul rule (VRPB): matrices, open routes, tables, example, fewer-vehicles-first blocked
 OK   pickup and delivery requests (PDPTW): matrices, labels, engine arrays, fleet cost, route load
 OK   service worker: 27 files precached, cache vrp-variants-3a3661f55c1d
-OK   RC208: objective 777.9, 4 routes, 1,000 iterations in 0.7 s (equals native)
-OK   PR11A: objective 7,385.6, 34 routes, 1,000 iterations in 1.3 s (equals native)
-OK   X101-FSMFD: objective 3,694,996, 25 routes, 1,000 iterations in 0.7 s (equals native)
-OK   lc101: objective 828.94, 10 routes, 1,000 iterations in 0.8 s (equals native)
-OK   X-n101-50-k13: objective 19,117, 14 routes, 1,000 iterations in 1.1 s (equals native)
+OK   PR11A: objective 7,385.6, 34 routes, 1,000 iterations in 1.9 s (equals native)
+OK   X101-FSMFD: objective 3,694,996, 25 routes, 1,000 iterations in 1.0 s (equals native)
+OK   lc101: objective 828.94, 10 routes, 1,000 iterations in 1.2 s (equals native)
+OK   X-n101-50-k13: objective 19,117, 14 routes, 1,000 iterations in 1.6 s (equals native)
 OK   X-n101-k25 [open]: objective 15,428, 27 routes (equals native, no return leg drawn)
 OK   RC208 [open]: objective 632.7, 9 routes (equals native, no return leg drawn)
 OK   PR11A [open]: objective 5,012.3, 38 routes (equals native, no return leg drawn)
@@ -60,21 +59,22 @@ OK   X-n101-k25 [fleet]: objective 28,182, 26 routes (equals native)
 OK   RC208 [fleet]: objective 855.8, 3 routes (equals native)
 OK   PR11A [fleet]: objective 7,512.4, 34 routes (equals native)
 OK   X101-FSMFD [fleet]: option not offered for fixed vehicle costs (box disabled, note shown)
-FAIL lc101 [fleet]: tag missing; gap shown: 0.00 %; chart note missing
+OK   lc101 [fleet]: objective 828.94, 10 routes (equals native)
 OK   X-n101-50-k13 [fleet]: option not offered for fixed vehicle costs (box disabled, note shown)
 OK   X-n101-k25 [open+fleet]: objective 15,875, 26 routes (equals native)
 OK   RC208 [open+fleet]: objective 789.6, 3 routes (equals native)
 OK   PR11A [open+fleet]: objective 5,456.8, 32 routes (equals native)
 OK   X101-FSMFD [open+fleet]: option not offered for fixed vehicle costs (box disabled, note shown)
-FAIL lc101 [open+fleet]: tag missing; chart note missing
+OK   lc101 [open+fleet]: objective 556.19, 10 routes (equals native)
 OK   X-n101-50-k13 [open+fleet]: option not offered for fixed vehicle costs (box disabled, note shown)
 OK   csv-table: 12 customers served in 5 routes, capacities respected
 OK   oversized demand is rejected with a message
-OK   stop button: Stopped after 0.10 s, 140 iterations. Best objective 28,935 with 26 routes. (0.08 s)
+OK   stop button: Stopped after 0.10 s, 97 iterations. Best objective 28,935 with 26 routes. (0.10 s)
 OK   privacy page served and mentions GoatCounter
 OK   Learn page reached from the Solver; sections and references present
-FAIL test aborted: Waiting failed: 60000ms exceeded
-3 problem(s)
+FAIL request failed: http://127.0.0.1:35091/assets/engine/vrp_engine.wasm net::ERR_ABORTED
+OK   offline: 27 files cached; the page loaded and solved (27 routes, 300 iterations) with the network off; Learn page served
+1 problem(s)
 ```
 
 ## speed: native vs WASM (same seed and iterations; median of 3 runs, first run in brackets)
@@ -82,14 +82,14 @@ FAIL test aborted: Waiting failed: 60000ms exceeded
 
 ## native.log (last 40 lines)
 ```
-compile: 13s (35 translation units)
-link: 6s
+compile: 19s (35 translation units)
+link: 7s
 ```
 
 ## wasm.log (last 40 lines)
 ```
-compile: 9s (35 translation units)
-link: 5s
+compile: 13s (35 translation units)
+link: 8s
 ```
 
 ## smoke-test.log (last 40 lines)
@@ -101,36 +101,36 @@ PASS: WASM matches native and hand-computed values
 
 ## parity-native.log (last 40 lines)
 ```
-OK   RC208.vrp seed=1 iters=1000 cost=7779 py=0.40s native=0.36s
-OK   RC208.vrp seed=2 iters=1000 cost=7965 py=0.37s native=0.35s
-OK   X115-HVRP.vrp seed=1 iters=1000 cost=20078182 py=0.54s native=0.51s
-OK   X115-HVRP.vrp seed=2 iters=1000 cost=None py=0.48s native=0.46s
-OK   PR11A.vrp seed=1 iters=1000 cost=73856 py=0.74s native=0.68s
-OK   PR11A.vrp seed=2 iters=1000 cost=74430 py=0.71s native=0.66s
-OK   X-n101-50-k13.vrp seed=1 iters=1000 cost=191348 py=0.60s native=0.57s
-OK   X-n101-50-k13.vrp seed=2 iters=1000 cost=191850 py=0.57s native=0.54s
-OK   SmallVRPSPD.vrp seed=1 iters=1000 cost=824 py=0.01s native=0.01s
-OK   SmallVRPSPD.vrp seed=2 iters=1000 cost=824 py=0.01s native=0.01s
-OK   RC208.vrp [open] seed=1 iters=1000 cost=6327 py=0.33s native=0.30s
-OK   RC208.vrp [open] seed=2 iters=1000 cost=6348 py=0.32s native=0.33s
-OK   X115-HVRP.vrp [open] seed=1 iters=1000 cost=14680336 py=0.52s native=0.49s
-OK   X115-HVRP.vrp [open] seed=2 iters=1000 cost=14670919 py=0.49s native=0.47s
-OK   PR11A.vrp [open] seed=1 iters=1000 cost=50123 py=0.58s native=0.55s
-OK   PR11A.vrp [open] seed=2 iters=1000 cost=50133 py=0.63s native=0.59s
-OK   X-n101-50-k13.vrp [open] seed=1 iters=1000 cost=125452 py=0.48s native=0.45s
-OK   X-n101-50-k13.vrp [open] seed=2 iters=1000 cost=126431 py=0.47s native=0.44s
-OK   RC208.vrp [fleet] seed=1 iters=1000 cost=206843 py=0.44s native=0.41s
-OK   RC208.vrp [fleet] seed=2 iters=1000 cost=206918 py=0.40s native=0.38s
-OK   PR11A.vrp [fleet] seed=1 iters=1000 cost=27630934 py=0.76s native=0.72s
-OK   PR11A.vrp [fleet] seed=2 iters=1000 cost=26011264 py=0.73s native=0.68s
-OK   X-n101-k25.vrp [fleet] seed=1 iters=1000 cost=2368416 py=0.38s native=0.34s
-OK   X-n101-k25.vrp [fleet] seed=2 iters=1000 cost=2368502 py=0.35s native=0.33s
-OK   RC208.vrp [open] [fleet] seed=1 iters=1000 cost=206181 py=0.41s native=0.37s
-OK   RC208.vrp [open] [fleet] seed=2 iters=1000 cost=206395 py=0.38s native=0.36s
-OK   PR11A.vrp [open] [fleet] seed=1 iters=1000 cost=25989448 py=0.61s native=0.57s
-OK   PR11A.vrp [open] [fleet] seed=2 iters=1000 cost=25988024 py=0.61s native=0.58s
-OK   X-n101-k25.vrp [open] [fleet] seed=1 iters=1000 cost=2356109 py=0.38s native=0.35s
-OK   X-n101-k25.vrp [open] [fleet] seed=2 iters=1000 cost=2355915 py=0.37s native=0.34s
+OK   RC208.vrp seed=1 iters=1000 cost=7779 py=0.61s native=0.56s
+OK   RC208.vrp seed=2 iters=1000 cost=7965 py=0.58s native=0.54s
+OK   X115-HVRP.vrp seed=1 iters=1000 cost=20078182 py=0.82s native=0.77s
+OK   X115-HVRP.vrp seed=2 iters=1000 cost=None py=0.74s native=0.68s
+OK   PR11A.vrp seed=1 iters=1000 cost=73856 py=1.11s native=1.05s
+OK   PR11A.vrp seed=2 iters=1000 cost=74430 py=1.08s native=1.03s
+OK   X-n101-50-k13.vrp seed=1 iters=1000 cost=191348 py=0.92s native=0.85s
+OK   X-n101-50-k13.vrp seed=2 iters=1000 cost=191850 py=0.88s native=0.81s
+OK   SmallVRPSPD.vrp seed=1 iters=1000 cost=824 py=0.02s native=0.01s
+OK   SmallVRPSPD.vrp seed=2 iters=1000 cost=824 py=0.02s native=0.01s
+OK   RC208.vrp [open] seed=1 iters=1000 cost=6327 py=0.51s native=0.46s
+OK   RC208.vrp [open] seed=2 iters=1000 cost=6348 py=0.49s native=0.46s
+OK   X115-HVRP.vrp [open] seed=1 iters=1000 cost=14680336 py=0.79s native=0.74s
+OK   X115-HVRP.vrp [open] seed=2 iters=1000 cost=14670919 py=0.75s native=0.69s
+OK   PR11A.vrp [open] seed=1 iters=1000 cost=50123 py=0.89s native=0.84s
+OK   PR11A.vrp [open] seed=2 iters=1000 cost=50133 py=0.96s native=0.92s
+OK   X-n101-50-k13.vrp [open] seed=1 iters=1000 cost=125452 py=0.73s native=0.68s
+OK   X-n101-50-k13.vrp [open] seed=2 iters=1000 cost=126431 py=0.71s native=0.66s
+OK   RC208.vrp [fleet] seed=1 iters=1000 cost=206843 py=0.67s native=0.62s
+OK   RC208.vrp [fleet] seed=2 iters=1000 cost=206918 py=0.61s native=0.59s
+OK   PR11A.vrp [fleet] seed=1 iters=1000 cost=27630934 py=1.20s native=1.13s
+OK   PR11A.vrp [fleet] seed=2 iters=1000 cost=26011264 py=1.11s native=1.06s
+OK   X-n101-k25.vrp [fleet] seed=1 iters=1000 cost=2368416 py=0.57s native=0.51s
+OK   X-n101-k25.vrp [fleet] seed=2 iters=1000 cost=2368502 py=0.53s native=0.49s
+OK   RC208.vrp [open] [fleet] seed=1 iters=1000 cost=206181 py=0.63s native=0.58s
+OK   RC208.vrp [open] [fleet] seed=2 iters=1000 cost=206395 py=0.59s native=0.55s
+OK   PR11A.vrp [open] [fleet] seed=1 iters=1000 cost=25989448 py=0.93s native=0.89s
+OK   PR11A.vrp [open] [fleet] seed=2 iters=1000 cost=25988024 py=0.95s native=0.90s
+OK   X-n101-k25.vrp [open] [fleet] seed=1 iters=1000 cost=2356109 py=0.57s native=0.52s
+OK   X-n101-k25.vrp [open] [fleet] seed=2 iters=1000 cost=2355915 py=0.55s native=0.50s
 ```
 
 ## parity-wasm.log (last 40 lines)
