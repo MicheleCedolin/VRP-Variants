@@ -9,7 +9,8 @@
 // Index conventions
 //   * Locations are ordered: depots first (0 .. numDepots-1), then clients.
 //   * Client i (0-based) sits at location numDepots + i.
-//   * Routes are returned as 0-based client indices (depots are implicit).
+//   * Routes are returned as 0-based visit indices (depots are implicit): the client index, or for shipments
+//     numClients + 2 s (pickup of shipment s) and numClients + 2 s + 1 (its delivery).
 #ifndef VRPV_ENGINE_H
 #define VRPV_ENGINE_H
 
@@ -53,6 +54,33 @@ PvInstance *pv_instance_create(int32_t numDepots,
                                int64_t const *capacity,
                                int64_t const *dist,
                                int64_t const *dur);
+
+// Same, for problems with pickup and delivery pairs (shipments, PDPTW).
+//   numLocations     : depots + clients + 2 * numShipments (one pickup and one delivery location per shipment,
+//                      after the clients); x, y, dist and dur have numLocations (squared) entries
+//   shipmentData     : numShipments * (8 + numDims) values:
+//                      pickupLocation, deliveryLocation, pickup twEarly, twLate, serviceDuration,
+//                      delivery twEarly, twLate, serviceDuration, amount[0 .. numDims-1]
+// Shipments are required (no prize). Routes returned for such an instance number their visits like the locations
+// after the depots: client c is c, the pickup of shipment s is numClients + 2 s and its delivery numClients + 2 s + 1.
+// (For this numbering, put the locations of shipment s at numDepots + numClients + 2 s and + 1.)
+PvInstance *pv_instance_create_pd(int32_t numDepots,
+                                  int32_t numClients,
+                                  int32_t numShipments,
+                                  int32_t numLocations,
+                                  int32_t numDims,
+                                  int64_t const *x,
+                                  int64_t const *y,
+                                  int64_t const *depotData,
+                                  int64_t const *clientData,
+                                  int64_t const *delivery,
+                                  int64_t const *pickup,
+                                  int64_t const *shipmentData,
+                                  int32_t numVehicleTypes,
+                                  int64_t const *vehicleTypes,
+                                  int64_t const *capacity,
+                                  int64_t const *dist,
+                                  int64_t const *dur);
 
 void pv_instance_free(PvInstance *inst);
 

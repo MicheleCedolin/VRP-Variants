@@ -56,16 +56,26 @@ def fleet_first(data: pyvrp.ProblemData, m_scale: float = 1.0) -> pyvrp.ProblemD
 def export(data: pyvrp.ProblemData, path: str) -> None:
     if data.num_profiles != 1:
         raise ValueError("only a single routing profile is supported")
-    if data.num_groups or data.num_shipments:
-        raise ValueError("groups/shipments are not supported yet")
+    if data.num_groups:
+        raise ValueError("client groups are not supported yet")
 
     dims = data.num_load_dimensions
-    nd, nc = data.num_depots, data.num_clients
-    nl = nd + nc
+    nd, nc, ns = data.num_depots, data.num_clients, data.num_shipments
+    nl = nd + nc + 2 * ns
+    assert data.num_locations == nl, "every location must belong to a depot, a client or a shipment"
 
-    lines = [f"{nd} {nc} {dims} {data.num_vehicle_types}"]
-    for loc in data.locations():
-        lines.append(f"{round(loc.x)} {round(loc.y)}")
+    # The engine numbers locations: depots, clients, then the pickup and the delivery of each shipment in turn
+    # (so that a route visit v is at location nd + v). Re-order the locations of the file accordingly.
+    ships = data.shipments()
+    order = [d.location for d in data.depots()] + [c.location for c in data.clients()]
+    for sh in ships:
+        order += [sh.pickup.location, sh.delivery.location]
+    assert sorted(order) == list(range(data.num_locations)), "locations are not a permutation"
+    locs = data.locations()
+
+    lines = [f"{nd} {nc} {dims} {data.num_vehicle_types} {ns}"]
+    for k in order:
+        lines.append(f"{round(locs[k].x)} {round(locs[k].y)}")
     for depot in data.depots():
         lines.append(f"{depot.tw_early} {depot.tw_late} {depot.service_duration}")
 
@@ -99,8 +109,19 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
         ]
         lines.append(" ".join(map(str, row)))
 
+    for k, sh in enumerate(ships):
+        if sh.prize or not sh.required:
+            raise ValueError("optional shipments are not supported")
+        p, d = sh.pickup, sh.delivery
+        lines.append(" ".join(map(str, [nd + nc + 2 * k, nd + nc + 2 * k + 1,
+                                        p.tw_early, p.tw_late, p.service_duration,
+                                        d.tw_early, d.tw_late, d.service_duration, *sh.amount])))
+
+    import numpy as np
+
     for mat in (data.distance_matrix(0), data.duration_matrix(0)):
         assert mat.shape == (nl, nl)
+        mat = np.asarray(mat)[np.ix_(order, order)]
         lines.append(" ".join(map(str, mat.reshape(-1).tolist())))
 
     with open(path, "w") as fh:

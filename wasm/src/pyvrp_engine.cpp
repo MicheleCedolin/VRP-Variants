@@ -41,6 +41,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -398,12 +399,22 @@ struct PvSession
         res->distance = best->distance().get();
         res->cost = bestCost();
 
+        // Visits are numbered like the locations after the depots: client c is c; the pickup of shipment s is
+        // numClients + 2 s and its delivery numClients + 2 s + 1 (see pyvrp_engine.h).
+        auto const numClients = static_cast<int32_t>(data.numClients());
         for (auto const &route : best->routes())
         {
             std::vector<int32_t> visits;
             for (auto const &activity : route)
+            {
+                auto const idx = static_cast<int32_t>(activity.idx());
                 if (activity.isClient())
-                    visits.push_back(static_cast<int32_t>(activity.idx()));
+                    visits.push_back(idx);
+                else if (activity.isPickup())
+                    visits.push_back(numClients + 2 * idx);
+                else if (activity.isDelivery())
+                    visits.push_back(numClients + 2 * idx + 1);
+            }
 
             res->routes.push_back(std::move(visits));
             res->vehicleTypes.push_back(static_cast<int32_t>(route.vehicleType()));
@@ -413,26 +424,31 @@ struct PvSession
     }
 };
 
-extern "C"
+namespace
 {
-PvInstance *pv_instance_create(int32_t numDepots,
-                               int32_t numClients,
-                               int32_t numDims,
-                               int64_t const *x,
-                               int64_t const *y,
-                               int64_t const *depotData,
-                               int64_t const *clientData,
-                               int64_t const *delivery,
-                               int64_t const *pickup,
-                               int32_t numVehicleTypes,
-                               int64_t const *vehicleTypes,
-                               int64_t const *capacity,
-                               int64_t const *dist,
-                               int64_t const *dur)
-try
+// Shared by pv_instance_create (no shipments) and pv_instance_create_pd.
+PvInstance *buildInstance(int32_t numDepots,
+                          int32_t numClients,
+                          int32_t numShipments,
+                          int32_t numLocations,
+                          int32_t numDims,
+                          int64_t const *x,
+                          int64_t const *y,
+                          int64_t const *depotData,
+                          int64_t const *clientData,
+                          int64_t const *delivery,
+                          int64_t const *pickup,
+                          int64_t const *shipmentData,
+                          int32_t numVehicleTypes,
+                          int64_t const *vehicleTypes,
+                          int64_t const *capacity,
+                          int64_t const *dist,
+                          int64_t const *dur)
 {
-    size_t const nd = numDepots, nc = numClients, nl = nd + nc;
+    size_t const nd = numDepots, nc = numClients, nl = numLocations;
     size_t const dims = numDims;
+    if (nl < nd + nc)
+        throw std::invalid_argument("numLocations < numDepots + numClients");
 
     std::vector<Location> locations;
     for (size_t i = 0; i != nl; ++i)
@@ -500,14 +516,97 @@ try
     distMats.emplace_back(std::move(distValues), nl, nl);
     durMats.emplace_back(std::move(durValues), nl, nl);
 
+    // Shipments (pickup and delivery pairs). shipmentData: numShipments * (8 + numDims) values,
+    // pickupLocation, deliveryLocation, pickup tw early/late/service, delivery tw early/late/service, amount.
+    // Their locations come after the clients (location index >= numDepots + numClients).
+    std::vector<Shipment> shipments;
+    size_t const sw = 8 + dims;
+    for (size_t i = 0; i != static_cast<size_t>(numShipments); ++i)
+    {
+        auto const *f = shipmentData + i * sw;
+        if (f[0] < static_cast<int64_t>(nd + nc) || f[1] < static_cast<int64_t>(nd + nc)
+            || f[0] >= static_cast<int64_t>(nl) || f[1] >= static_cast<int64_t>(nl))
+            throw std::invalid_argument("shipment location out of range");
+        std::vector<Load> amount;
+        for (size_t d = 0; d != dims; ++d)
+            amount.emplace_back(f[8 + d]);
+        shipments.emplace_back(static_cast<size_t>(f[0]),
+                               static_cast<size_t>(f[1]),
+                               Duration(f[2]),
+                               Duration(f[3]),
+                               Duration(f[4]),
+                               Duration(f[5]),
+                               Duration(f[6]),
+                               Duration(f[7]),
+                               std::move(amount));
+    }
+
     auto *inst = new PvInstance();
     inst->data = std::make_unique<ProblemData>(std::move(locations),
                                                std::move(clients),
                                                std::move(depots),
                                                std::move(vehTypes),
                                                std::move(distMats),
-                                               std::move(durMats));
+                                               std::move(durMats),
+                                               std::vector<ClientGroup>{},
+                                               std::move(shipments));
     return inst;
+}
+}  // namespace
+
+extern "C"
+{
+PvInstance *pv_instance_create(int32_t numDepots,
+                               int32_t numClients,
+                               int32_t numDims,
+                               int64_t const *x,
+                               int64_t const *y,
+                               int64_t const *depotData,
+                               int64_t const *clientData,
+                               int64_t const *delivery,
+                               int64_t const *pickup,
+                               int32_t numVehicleTypes,
+                               int64_t const *vehicleTypes,
+                               int64_t const *capacity,
+                               int64_t const *dist,
+                               int64_t const *dur)
+try
+{
+    return buildInstance(numDepots, numClients, 0, numDepots + numClients, numDims, x, y, depotData, clientData,
+                         delivery, pickup, nullptr, numVehicleTypes, vehicleTypes, capacity, dist, dur);
+}
+catch (std::exception const &e)
+{
+    lastError = e.what();
+    return nullptr;
+}
+catch (...)
+{
+    lastError = "unknown error";
+    return nullptr;
+}
+
+PvInstance *pv_instance_create_pd(int32_t numDepots,
+                                  int32_t numClients,
+                                  int32_t numShipments,
+                                  int32_t numLocations,
+                                  int32_t numDims,
+                                  int64_t const *x,
+                                  int64_t const *y,
+                                  int64_t const *depotData,
+                                  int64_t const *clientData,
+                                  int64_t const *delivery,
+                                  int64_t const *pickup,
+                                  int64_t const *shipmentData,
+                                  int32_t numVehicleTypes,
+                                  int64_t const *vehicleTypes,
+                                  int64_t const *capacity,
+                                  int64_t const *dist,
+                                  int64_t const *dur)
+try
+{
+    return buildInstance(numDepots, numClients, numShipments, numLocations, numDims, x, y, depotData, clientData,
+                         delivery, pickup, shipmentData, numVehicleTypes, vehicleTypes, capacity, dist, dur);
 }
 catch (std::exception const &e)
 {

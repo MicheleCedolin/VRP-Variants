@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -30,9 +31,17 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    int64_t nd, nc, dims, nvt;
-    in >> nd >> nc >> dims >> nvt;
-    auto const nl = nd + nc;
+    // First line: nd nc dims nvt [ns]; ns (number of shipments) is optional and 0 when missing
+    int64_t nd, nc, dims, nvt, ns = 0;
+    {
+        std::string first;
+        std::getline(in, first);
+        std::istringstream head(first);
+        head >> nd >> nc >> dims >> nvt;
+        if (!(head >> ns))
+            ns = 0;
+    }
+    auto const nl = nd + nc + 2 * ns;
 
     std::vector<int64_t> x(nl), y(nl), depot(3 * nd), client(3 * nc);
     std::vector<int64_t> del(nc * dims), pick(nc * dims);
@@ -58,6 +67,9 @@ int main(int argc, char **argv)
         for (int64_t d = 0; d != dims; ++d)
             in >> cap[t * dims + d];
     }
+    std::vector<int64_t> ship(ns * (8 + dims));
+    for (auto &v : ship)
+        in >> v;
     for (auto &v : dist)
         in >> v;
     for (auto &v : dur)
@@ -69,10 +81,10 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    auto *inst = pv_instance_create(nd, nc, dims, x.data(), y.data(),
-                                    depot.data(), client.data(), del.data(),
-                                    pick.data(), nvt, vt.data(), cap.data(),
-                                    dist.data(), dur.data());
+    auto *inst = pv_instance_create_pd(nd, nc, ns, nl, dims, x.data(), y.data(),
+                                       depot.data(), client.data(), del.data(),
+                                       pick.data(), ship.data(), nvt, vt.data(),
+                                       cap.data(), dist.data(), dur.data());
     if (!inst)
     {
         std::fprintf(stderr, "instance error: %s\n", pv_last_error());
