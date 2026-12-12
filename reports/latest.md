@@ -1,6 +1,6 @@
-# wasm-build run 2
+# wasm-build run 3
 
-- repository commit: be7e4b5db4c2c9227fda6f5c46fe21b97829b551
+- repository commit: 51cde44d48a53e9341ca2543cb7f5d946af0d09a
 - PyVRP: v0.14.1 (a1a9a700e104e53ba908cf81b76a3d9f7132a43c)
 - job status when this step ran: success
 - gcc: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
@@ -21,7 +21,7 @@ link: 2s
 
 ## wasm.log (last 40 lines)
 ```
-compile: 13s (35 translation units)
+compile: 14s (35 translation units)
 link: 3s
 ```
 
