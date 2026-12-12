@@ -1,0 +1,112 @@
+// C API of the VRP-Variants engine.
+//
+// The engine is a faithful C++ port of the PyVRP v0.14.1 solver loop
+// (pyvrp/solve.py, IteratedLocalSearch.py, PenaltyManager.py, RingBuffer.py)
+// on top of the unmodified PyVRP C++ core (pyvrp::ProblemData, Solution,
+// search::LocalSearch and the default operator set). All numbers are
+// integers (int64), exactly as in PyVRP: scale and round your data first.
+//
+// Index conventions
+//   * Locations are ordered: depots first (0 .. numDepots-1), then clients.
+//   * Client i (0-based) sits at location numDepots + i.
+//   * Routes are returned as 0-based client indices (depots are implicit).
+#ifndef VRPV_ENGINE_H
+#define VRPV_ENGINE_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct PvInstance PvInstance;
+typedef struct PvResult PvResult;
+
+// Number of int64 fields per vehicle type in `vehicleTypes` (see below).
+#define PV_VT_FIELDS 10
+// vehicleTypes[t * PV_VT_FIELDS + k]:
+//   0 numAvailable     1 startDepot     2 endDepot      3 fixedCost
+//   4 twEarly          5 twLate         6 shiftDuration 7 maxDistance
+//   8 unitDistanceCost 9 unitDurationCost
+// Use INT64_MAX for "unbounded" (twLate, shiftDuration, maxDistance).
+
+// Builds an instance, or returns NULL (see pv_last_error()).
+//   x, y             : (numDepots + numClients) coordinates (informational)
+//   depotData        : numDepots * 3  -> twEarly, twLate, serviceDuration
+//   clientData       : numClients * 3 -> serviceDuration, twEarly, twLate
+//   delivery, pickup : numClients * numDims loads (pickup may be NULL)
+//   vehicleTypes     : numVehicleTypes * PV_VT_FIELDS
+//   capacity         : numVehicleTypes * numDims
+//   dist, dur        : (numDepots+numClients)^2, row-major
+PvInstance *pv_instance_create(int32_t numDepots,
+                               int32_t numClients,
+                               int32_t numDims,
+                               int64_t const *x,
+                               int64_t const *y,
+                               int64_t const *depotData,
+                               int64_t const *clientData,
+                               int64_t const *delivery,
+                               int64_t const *pickup,
+                               int32_t numVehicleTypes,
+                               int64_t const *vehicleTypes,
+                               int64_t const *capacity,
+                               int64_t const *dist,
+                               int64_t const *dur);
+
+void pv_instance_free(PvInstance *inst);
+
+// Called every `progressEvery` iterations and whenever a new best solution is
+// found. Return non-zero to stop the search early.
+typedef int32_t (*pv_progress_fn)(int64_t iteration,
+                                  int64_t bestCost,  // INT64_MAX if infeasible
+                                  double elapsedSeconds,
+                                  void *user);
+
+typedef struct PvSolveOptions
+{
+    uint32_t seed;          // RNG seed (PyVRP default: 0)
+    int64_t maxIterations;  // < 0: no iteration limit
+    double maxSeconds;      // <= 0: no time limit
+    int64_t *trace;         // optional, maxIterations * 6 int64 (see below)
+    pv_progress_fn progress;
+    void *progressUser;
+    int64_t progressEvery;  // <= 0: only on new best
+} PvSolveOptions;
+
+// trace[6 * i + k] for iteration i (0-based), as PyVRP's Statistics.collect:
+//   0 current penalised cost   1 current feasible
+//   2 candidate penalised cost 3 candidate feasible
+//   4 best penalised cost      5 best feasible
+
+// Runs the PyVRP v0.14.1 solver. Returns NULL on error (pv_last_error()).
+PvResult *pv_solve(PvInstance const *inst, PvSolveOptions const *opts);
+
+// Convenience wrapper without the options struct (for the JavaScript side):
+// no progress callback; `trace` may be NULL.
+PvResult *pv_solve_simple(PvInstance const *inst,
+                          uint32_t seed,
+                          int64_t maxIterations,
+                          double maxSeconds,
+                          int64_t *trace);
+
+void pv_result_free(PvResult *res);
+
+int32_t pv_result_feasible(PvResult const *res);
+int64_t pv_result_cost(PvResult const *res);  // INT64_MAX if infeasible
+int64_t pv_result_distance(PvResult const *res);
+int64_t pv_result_iterations(PvResult const *res);
+double pv_result_runtime(PvResult const *res);
+int32_t pv_result_num_routes(PvResult const *res);
+int32_t pv_result_route_length(PvResult const *res, int32_t route);
+// Copies the 0-based client indices of `route` into out (length >= route_length).
+int32_t pv_result_route(PvResult const *res, int32_t route, int32_t *out);
+int32_t pv_result_route_vehicle_type(PvResult const *res, int32_t route);
+
+// Message of the last failed call on this thread ("" if none).
+char const *pv_last_error(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // VRPV_ENGINE_H

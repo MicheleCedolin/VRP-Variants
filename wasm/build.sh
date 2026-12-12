@@ -31,23 +31,38 @@ esac
 FLAGS_STR="-std=c++20 -O3 -DNDEBUG -DPYVRP_LOG_LEVEL=6 -w -I$HERE/stubs -I$PYVRP_SRC/pyvrp/cpp $EXTRA"
 export CXX FLAGS_STR PYVRP_SRC OUT
 
-rm -rf "$OUT"
-mkdir -p "$OUT/obj"
-SECONDS=0
-
-# Compile the 35 core translation units in parallel.
-xargs -P "$JOBS" -I{} sh -c 'obj="$OUT/obj/$(echo {} | tr / _).o"; $CXX $FLAGS_STR -c "$PYVRP_SRC/{}" -o "$obj"' < "$HERE/sources.txt"
-echo "compile: ${SECONDS}s ($(wc -l < "$HERE/sources.txt") translation units)"
+# REUSE_CORE=1 keeps the compiled core objects of an earlier run (development only).
+if [ "${REUSE_CORE:-0}" = 1 ] && [ -d "$OUT/obj" ]; then
+  echo "compile: reusing $(ls "$OUT"/obj/*.o | wc -l) core objects"
+else
+  rm -rf "$OUT"
+  mkdir -p "$OUT/obj"
+  SECONDS=0
+  # Compile the 35 core translation units in parallel.
+  xargs -P "$JOBS" -I{} sh -c 'obj="$OUT/obj/$(echo {} | tr / _).o"; $CXX $FLAGS_STR -c "$PYVRP_SRC/{}" -o "$obj"' < "$HERE/sources.txt"
+  echo "compile: ${SECONDS}s ($(wc -l < "$HERE/sources.txt") translation units)"
+fi
 
 SECONDS=0
 if [ "$MODE" = native ]; then
   # shellcheck disable=SC2086
   $CXX $FLAGS_STR "$HERE/src/smoke.cpp" "$HERE/test/native_main.cpp" "$OUT"/obj/*.o -o "$OUT/smoke"
+  # shellcheck disable=SC2086
+  $CXX $FLAGS_STR "$HERE/src/pyvrp_engine.cpp" "$HERE/test/native_solve.cpp" "$OUT"/obj/*.o -o "$OUT/native_solve"
 else
   EXPORTS="_pyvrp_smoke_distance,_pyvrp_smoke_num_routes,_pyvrp_smoke_feasible,_pyvrp_smoke_neighbour_count,_pyvrp_smoke_rng_first"
   # shellcheck disable=SC2086
   $CXX $FLAGS_STR "$HERE/src/smoke.cpp" "$OUT"/obj/*.o -o "$OUT/pyvrp_smoke.mjs" \
     -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createPyVRP -sENVIRONMENT=web,worker,node \
     -sALLOW_MEMORY_GROWTH=1 -sEXPORTED_FUNCTIONS="$EXPORTS"
+
+  ENGINE_EXPORTS="_malloc,_free,_pv_instance_create,_pv_instance_free,_pv_solve,_pv_solve_simple,_pv_result_free,_pv_result_feasible,\
+_pv_result_cost,_pv_result_distance,_pv_result_iterations,_pv_result_runtime,_pv_result_num_routes,\
+_pv_result_route_length,_pv_result_route,_pv_result_route_vehicle_type,_pv_last_error"
+  # shellcheck disable=SC2086
+  $CXX $FLAGS_STR "$HERE/src/pyvrp_engine.cpp" "$OUT"/obj/*.o -o "$OUT/vrp_engine.mjs" \
+    -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createVrpEngine -sENVIRONMENT=web,worker,node \
+    -sALLOW_MEMORY_GROWTH=1 -sWASM_BIGINT=1 -sEXPORTED_FUNCTIONS="$ENGINE_EXPORTS" \
+    -sEXPORTED_RUNTIME_METHODS=HEAP8,HEAP32,HEAPU32,HEAPF64,HEAP64,UTF8ToString
 fi
 echo "link: ${SECONDS}s"

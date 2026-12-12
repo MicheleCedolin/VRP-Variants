@@ -2,7 +2,7 @@
 
 Browser-based solvers and a Learn guide for **vehicle routing problem (VRP) variants**: time windows, heterogeneous fleets, open routes, multi-depot with time windows and more. Everything is meant to run client-side in the browser (WebAssembly), with a worked explanation of every model next to the solver.
 
-> **Status: early development (milestone 0).** There is no app yet. The first goal is to show that the C++ core of [PyVRP](https://github.com/PyVRP/PyVRP) builds to WebAssembly and reproduces the native build exactly. See the `wasm-build` workflow and the `ci-reports` branch.
+> **Status: early development (milestone 1).** There is no app yet. The engine is a C++ port of the PyVRP 0.14.1 solver loop (iterated local search, penalty manager, default operators) on top of the unmodified PyVRP core, with a C API (`wasm/src/pyvrp_engine.h`). At the same seed it reproduces Python PyVRP 0.14.1 iteration by iteration, and the WebAssembly build reproduces the native one. See the `wasm-build` workflow and the `ci-reports` branch.
 
 ## How this relates to VRP Solver
 
@@ -18,6 +18,18 @@ Browser-based solvers and a Learn guide for **vehicle routing problem (VRP) vari
 | 4 | Backhaul, simultaneous pickup and delivery, PDPTW | VRPB, PDPTW |
 
 Results produced by the WebAssembly port will be reported as results of VRP-Variants, not as results of PyVRP.
+
+## Verify the engine against Python PyVRP
+
+```bash
+pip install pyvrp==0.14.1 vrplib
+PYVRP_SRC="$PWD/pyvrp-src" wasm/build.sh native build/native   # also builds build/native/native_solve
+D=pyvrp-src/tests/data
+python3 -I scripts/parity.py --native build/native/native_solve \
+  --instance $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp --round dimacs --seeds 1 2 --iters 1000
+```
+
+`scripts/parity.py` compares, per instance and seed, the per-iteration trace (current, candidate and best penalised cost and feasibility, as in PyVRP's `Statistics`) and the final solution. The exporter (`scripts/export_instance.py`) refuses instances with features the engine does not support yet (optional clients, release times, groups, shipments, reload depots, several routing profiles), so a comparison never silently covers a different problem.
 
 ## Build the milestone-0 smoke test
 

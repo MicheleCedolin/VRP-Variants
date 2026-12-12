@@ -1,0 +1,130 @@
+// Native driver for the engine C API: reads an instance in the plain-text
+// format written by scripts/export_instance.py, solves it, prints JSON.
+//
+//   native_solve <instance.txt> <seed> <maxIterations> [trace.csv]
+#include "../src/pyvrp_engine.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <vector>
+
+int main(int argc, char **argv)
+{
+    if (argc < 4)
+    {
+        std::fprintf(stderr, "usage: %s instance.txt seed maxIters [trace.csv]\n",
+                     argv[0]);
+        return 2;
+    }
+
+    std::ifstream in(argv[1]);
+    if (!in)
+    {
+        std::fprintf(stderr, "cannot open %s\n", argv[1]);
+        return 2;
+    }
+
+    int64_t nd, nc, dims, nvt;
+    in >> nd >> nc >> dims >> nvt;
+    auto const nl = nd + nc;
+
+    std::vector<int64_t> x(nl), y(nl), depot(3 * nd), client(3 * nc);
+    std::vector<int64_t> del(nc * dims), pick(nc * dims);
+    std::vector<int64_t> vt(nvt * PV_VT_FIELDS), cap(nvt * dims);
+    std::vector<int64_t> dist(nl * nl), dur(nl * nl);
+
+    for (int64_t i = 0; i != nl; ++i)
+        in >> x[i] >> y[i];
+    for (int64_t i = 0; i != nd; ++i)
+        in >> depot[3 * i] >> depot[3 * i + 1] >> depot[3 * i + 2];
+    for (int64_t i = 0; i != nc; ++i)
+    {
+        in >> client[3 * i] >> client[3 * i + 1] >> client[3 * i + 2];
+        for (int64_t d = 0; d != dims; ++d)
+            in >> del[i * dims + d];
+        for (int64_t d = 0; d != dims; ++d)
+            in >> pick[i * dims + d];
+    }
+    for (int64_t t = 0; t != nvt; ++t)
+    {
+        for (int k = 0; k != PV_VT_FIELDS; ++k)
+            in >> vt[t * PV_VT_FIELDS + k];
+        for (int64_t d = 0; d != dims; ++d)
+            in >> cap[t * dims + d];
+    }
+    for (auto &v : dist)
+        in >> v;
+    for (auto &v : dur)
+        in >> v;
+
+    if (!in)
+    {
+        std::fprintf(stderr, "malformed instance file\n");
+        return 2;
+    }
+
+    auto *inst = pv_instance_create(nd, nc, dims, x.data(), y.data(),
+                                    depot.data(), client.data(), del.data(),
+                                    pick.data(), nvt, vt.data(), cap.data(),
+                                    dist.data(), dur.data());
+    if (!inst)
+    {
+        std::fprintf(stderr, "instance error: %s\n", pv_last_error());
+        return 1;
+    }
+
+    PvSolveOptions opts{};
+    opts.seed = static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 10));
+    opts.maxIterations = std::strtoll(argv[3], nullptr, 10);
+    opts.maxSeconds = 0;
+
+    std::vector<int64_t> trace;
+    if (argc > 4 && opts.maxIterations > 0)
+    {
+        trace.assign(6 * opts.maxIterations, 0);
+        opts.trace = trace.data();
+    }
+
+    auto *res = pv_solve(inst, &opts);
+    if (!res)
+    {
+        std::fprintf(stderr, "solve error: %s\n", pv_last_error());
+        return 1;
+    }
+
+    if (argc > 4)
+    {
+        std::ofstream out(argv[4]);
+        out << "curr_cost,curr_feas,cand_cost,cand_feas,best_cost,best_feas\n";
+        for (int64_t i = 0; i != opts.maxIterations; ++i)
+        {
+            for (int k = 0; k != 6; ++k)
+                out << trace[6 * i + k] << (k == 5 ? '\n' : ',');
+        }
+    }
+
+    std::printf("{\"feasible\":%d,\"cost\":%lld,\"distance\":%lld,"
+                "\"iterations\":%lld,\"routes\":[",
+                pv_result_feasible(res),
+                static_cast<long long>(pv_result_cost(res)),
+                static_cast<long long>(pv_result_distance(res)),
+                static_cast<long long>(pv_result_iterations(res)));
+
+    for (int32_t r = 0; r != pv_result_num_routes(res); ++r)
+    {
+        std::vector<int32_t> visits(pv_result_route_length(res, r));
+        pv_result_route(res, r, visits.data());
+        std::printf("%s[", r ? "," : "");
+        for (size_t i = 0; i != visits.size(); ++i)
+            std::printf("%s%d", i ? "," : "", visits[i]);
+        std::printf("]");
+    }
+    std::printf("]}\n");
+
+    pv_result_free(res);
+    pv_instance_free(inst);
+    return 0;
+}

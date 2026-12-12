@@ -1,7 +1,11 @@
 name: wasm-build
 
 # Milestone 0: does the PyVRP v0.14.1 core (libpyvrp + libsearch) build with Emscripten, and does the
-# WebAssembly module reproduce a native build exactly? The report is pushed to the `ci-reports` branch.
+# WebAssembly module reproduce a native build exactly?
+# Milestone 1: does the C++ port of the PyVRP solver loop (wasm/src/pyvrp_engine.cpp) reproduce Python
+# PyVRP 0.14.1 at the same seed (native, full per-iteration trace), and does the WebAssembly build
+# reproduce the native engine?
+# The report is pushed to the `ci-reports` branch.
 
 on:
   push:
@@ -45,6 +49,17 @@ jobs:
           PYVRP_SRC="$PWD/pyvrp-src" wasm/build.sh native build/native 2>&1 | tee build/native.log
           build/native/smoke | tee build/native.json
 
+      - name: Engine parity, native C++ vs Python PyVRP 0.14.1
+        run: |
+          set -o pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet pyvrp==0.14.1 vrplib
+          .venv/bin/python -c "import pyvrp, importlib.metadata as m; print('pyvrp', m.version('pyvrp'))" | tee build/pyvrp-version.txt
+          D=pyvrp-src/tests/data
+          .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+            --instance $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp $D/SmallVRPSPD.vrp \
+            --round dimacs --seeds 1 2 --iters 1000 --json build/parity-native.json 2>&1 | tee build/parity-native.log
+
       - name: Install Emscripten
         run: |
           set -o pipefail
@@ -67,6 +82,15 @@ jobs:
           node --version | tee build/node-version.txt
           node wasm/test/smoke.mjs build/wasm/pyvrp_smoke.mjs build/native.json 2>&1 | tee build/smoke-test.log
 
+      - name: Engine parity, WebAssembly (Node) vs native C++
+        run: |
+          set -o pipefail
+          source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
+          D=pyvrp-src/tests/data
+          PYTHON="$PWD/.venv/bin/python" scripts/ci_wasm_parity.sh \
+            build/native/native_solve build/wasm/vrp_engine.mjs 1000 \
+            $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp $D/SmallVRPSPD.vrp 2>&1 | tee build/parity-wasm.log
+
       - name: Write report
         if: always()
         run: |
@@ -79,14 +103,16 @@ jobs:
             echo "- gcc: $(cat build/gcc-version.txt 2>/dev/null || echo n/a)"
             echo "- emscripten: $(cat build/emscripten-version.txt 2>/dev/null || echo n/a)"
             echo "- node: $(cat build/node-version.txt 2>/dev/null || echo n/a)"
-            echo "- wasm bytes: $(stat -c %s build/wasm/pyvrp_smoke.wasm 2>/dev/null || echo n/a)"
-            echo "- js glue bytes: $(stat -c %s build/wasm/pyvrp_smoke.mjs 2>/dev/null || echo n/a)"
+            echo "- reference: $(cat build/pyvrp-version.txt 2>/dev/null || echo n/a)"
+            echo "- smoke wasm bytes: $(stat -c %s build/wasm/pyvrp_smoke.wasm 2>/dev/null || echo n/a)"
+            echo "- engine wasm bytes: $(stat -c %s build/wasm/vrp_engine.wasm 2>/dev/null || echo n/a)"
+            echo "- engine js glue bytes: $(stat -c %s build/wasm/vrp_engine.mjs 2>/dev/null || echo n/a)"
             echo
             echo "## distinct compiler errors in wasm.log"
             echo '```'
             grep -h "error:" build/wasm.log 2>/dev/null | sed 's#.*/pyvrp-src/##' | sort | uniq -c | sort -rn | head -40 || true
             echo '```'
-            for f in native.log wasm.log smoke-test.log; do
+            for f in native.log wasm.log smoke-test.log parity-native.log parity-wasm.log; do
               echo
               echo "## $f (last 40 lines)"
               echo '```'
