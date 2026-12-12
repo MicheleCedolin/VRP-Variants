@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- No third-party hosts: scripts, styles, data, the WebAssembly engine and the worker all come from this site.
-     'wasm-unsafe-eval' is only needed to compile the engine; nothing is sent anywhere. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<!-- Scripts, styles, data, the WebAssembly engine and the worker all come from this site; connect-src stays 'self'.
+     'wasm-unsafe-eval' is only needed to compile the engine. The one other host is the GoatCounter image beacon
+     (img-src), see privacy.html. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://michelecedolin.goatcounter.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>VRP Variants · routing with time windows, several depots and mixed fleets</title>
 <meta name="description" content="Solve vehicle routing variants in your browser: time windows, multiple depots, heterogeneous fleets. Runs the PyVRP search compiled to WebAssembly; nothing is uploaded.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -99,7 +100,7 @@
 
   <p class="small refs" id="refs"></p>
 </main>
-<div class="fam-foot"><span class="fam-mono" aria-hidden="true">MC</span><span>Research software by <a href="https://michelecedolin.com/">Michele Cedolin</a></span><span class="fam-links"><a href="index.html">Solver</a><a href="https://github.com/MicheleCedolin/VRP-Variants">GitHub</a><a href="https://michelecedolin.com/">michelecedolin.com</a></span><span class="fam-contact">Search engine: <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> (MIT), Wouda, Lan and Kool (2024), <i>INFORMS Journal on Computing</i> 36(4), <a href="https://doi.org/10.1287/ijoc.2023.0055">doi:10.1287/ijoc.2023.0055</a>. Results here are results of VRP Variants, not of PyVRP.</span><span class="fam-privacy">No cookies, no tracking, nothing leaves your device.</span></div>
+<div class="fam-foot"><span class="fam-mono" aria-hidden="true">MC</span><span>Research software by <a href="https://michelecedolin.com/">Michele Cedolin</a></span><span class="fam-links"><a href="index.html">Solver</a><a href="https://github.com/MicheleCedolin/VRP-Variants">GitHub</a><a href="privacy.html">Privacy</a><a href="https://michelecedolin.com/">michelecedolin.com</a></span><span class="fam-contact">Search engine: <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> (MIT), Wouda, Lan and Kool (2024), <i>INFORMS Journal on Computing</i> 36(4), <a href="https://doi.org/10.1287/ijoc.2023.0055">doi:10.1287/ijoc.2023.0055</a>. Results here are results of VRP Variants, not of PyVRP.</span><span class="fam-privacy">Anonymous usage counts only (<a href="privacy.html">GoatCounter</a>): no cookies, no personal data, no IP addresses stored. Your instances and results never leave your device.</span></div>
 <script type="module" src="assets/app.js"></script>
 </body>
 </html>

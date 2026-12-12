@@ -1,6 +1,7 @@
 // Main thread: instance selection, controls, the solving worker, live results.
 import { csvToDoc, features, buildMatrices, routeStats } from "./model.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
+import { count } from "./count.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -77,7 +78,7 @@ function resetResults() {
   $("routesBox").hidden = true;
 }
 
-async function loadExample(entry, card) {
+async function loadExample(entry, card, byUser = false) {
   try {
     showMessage("");
     const r = await fetch("examples/" + entry.file);
@@ -85,6 +86,7 @@ async function loadExample(entry, card) {
     const doc = await r.json();
     document.querySelectorAll(".card").forEach((c) => c.setAttribute("aria-checked", String(c === card)));
     setDoc(doc);
+    if (byUser) count("example-variants");
   } catch (e) {
     showMessage("The example could not be loaded: " + e.message);
   }
@@ -105,7 +107,7 @@ async function initExamples() {
       el("b", {}, ex.name),
       el("span", {}, `${ex.variant} · ${ex.clients} customers${ex.depots > 1 ? ` · ${ex.depots} depots` : ""}${ex.vehicleTypes > 1 ? ` · ${ex.vehicleTypes} vehicle types` : ""}`));
     card.setAttribute("aria-checked", "false");
-    card.addEventListener("click", () => loadExample(ex, card));
+    card.addEventListener("click", () => loadExample(ex, card, true));
     return card;
   });
   box.replaceChildren(...cards);
@@ -122,6 +124,7 @@ function useCsv() {
     });
     document.querySelectorAll(".card").forEach((c) => c.setAttribute("aria-checked", "false"));
     setDoc(doc);
+    count("table-variants");
   } catch (e) {
     showMessage(e.message);
   }
@@ -244,6 +247,7 @@ function finish(msg) {
   $("dlBtn").disabled = !state.result;
   state.run.final = { cost: msg.cost, iterations: msg.iteration, elapsed: msg.elapsed, stopped: !!msg.stopped };
   setState(res.feasible ? "done" : "infeasible");
+  if (res.feasible) count("solved-variants");
   updateButtons();
 }
 
@@ -276,6 +280,7 @@ function solve() {
   setStatus("Starting…");
   announce("Solving started.");
   setState("running");
+  count("solve-variants");
   state.worker.postMessage({ type: "solve", doc: state.doc, seed, timeLimit, maxIterations });
 }
 
@@ -293,6 +298,7 @@ function download() {
     note: "Costs are integers in the instance's solver units; divide by 'scale' for the usual units. 'customers' are numbered 1..n in instance order.",
     routes: result.routes.map((r) => ({ vehicleType: r.vehicleType + 1, customers: r.visits.map((c) => c + 1) })),
   };
+  count("download-variants");
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
   const a = el("a", { href: url, download: `${doc.id}-seed${run.seed}.json` });
   document.body.append(a);
@@ -302,6 +308,7 @@ function download() {
 }
 
 // ---------- start ----------
+count(location.pathname, true);
 initInstanceSource();
 $("solveBtn").addEventListener("click", solve);
 $("stopBtn").addEventListener("click", () => { if (state.running) state.worker.postMessage({ type: "stop" }); });

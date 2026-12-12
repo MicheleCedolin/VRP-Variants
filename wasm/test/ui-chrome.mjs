@@ -45,6 +45,7 @@ try {
   await page.setViewport({ width: 1280, height: 1500 });
   page.on("console", (m) => { report.console.push(`${m.type()}: ${m.text()}`); if (m.type() === "error") fail("console error: " + m.text()); });
   page.on("pageerror", (e) => fail("page error: " + e.message));
+  page.on("request", (r) => { if (!r.url().startsWith(base) && !r.url().startsWith("data:") && !r.url().startsWith("blob:")) fail("request to another host: " + r.url()); });
   page.on("requestfailed", (r) => fail("request failed: " + r.url() + " " + r.failure()?.errorText));
   page.on("response", (r) => { if (r.status() >= 400) fail(`HTTP ${r.status()} ${r.url()}`); });
 
@@ -151,6 +152,12 @@ try {
   report.cases.push({ id: "stop", status: stopStatus, seconds: +stopSecs.toFixed(2) });
   const dl = await page.$eval("#dlBtn", (b) => b.disabled);
   if (dl) fail("download button disabled after a solve");
+
+  // ---- 4. privacy page
+  const resp = await page.goto(base + "privacy.html");
+  const priv = await page.evaluate(() => document.body.innerText);
+  if (resp.status() !== 200 || !/GoatCounter/.test(priv) || !/no cookies/i.test(priv)) fail("privacy page missing or incomplete");
+  else ok("privacy page served and mentions GoatCounter");
 } catch (e) {
   fail("test aborted: " + e.message);
   try { await (await browser.pages())[1]?.screenshot({ path: path.join(outDir, "ui-abort.png") }); } catch {}
