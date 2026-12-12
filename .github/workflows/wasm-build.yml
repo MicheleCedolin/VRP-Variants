@@ -24,8 +24,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      # First run resolves "latest"; the resolved version is written to the report and pinned afterwards.
-      EMSDK_VERSION: latest
+      # Pinned after the first successful run (it resolved "latest" to 7.0.5).
+      EMSDK_VERSION: "7.0.5"
     steps:
       - uses: actions/checkout@v4
 
