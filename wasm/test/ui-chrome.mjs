@@ -297,6 +297,8 @@ try {
   if (!wantFiles) fail("sw.js missing: run scripts/make_sw.py on the site directory first");
   else {
     await page.goto(base + "index.html");
+    // engine loaded before the network goes off (a reload would abort a download in flight)
+    await page.waitForFunction("document.body.dataset.state === 'idle' && !document.getElementById('solveBtn').disabled", { timeout: 60000 });
     let controlled = false, regState = "";
     for (let t = 0; t < 60 && !controlled; t++) {
       ({ controlled, regState } = await page.evaluate(async () => {
