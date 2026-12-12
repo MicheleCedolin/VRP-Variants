@@ -2,7 +2,7 @@
  "cases": [
   {
    "id": "X-n101-k25",
-   "seconds": 0.72,
+   "seconds": 0.66,
    "state": "done",
    "cost": "28,083",
    "routes": "27",
@@ -10,7 +10,7 @@
    "gap": "1.78 %",
    "tableRows": 27,
    "polylines": 27,
-   "status": "Done after 0.67 s, 1,000 iterations. Best objective 28,083 with 27 routes.",
+   "status": "Done after 0.61 s, 1,000 iterations. Best objective 28,083 with 27 routes.",
    "problems": []
   },
   {
@@ -28,7 +28,7 @@
   },
   {
    "id": "PR11A",
-   "seconds": 1.29,
+   "seconds": 1.26,
    "state": "done",
    "cost": "7,385.6",
    "routes": "34",
@@ -36,7 +36,7 @@
    "gap": "–",
    "tableRows": 34,
    "polylines": 34,
-   "status": "Done after 1.20 s, 1,000 iterations. Best objective 7,385.6 with 34 routes.",
+   "status": "Done after 1.17 s, 1,000 iterations. Best objective 7,385.6 with 34 routes.",
    "problems": []
   },
   {
@@ -91,7 +91,7 @@
   },
   {
    "id": "stop",
-   "status": "Stopped after 0.10 s, 143 iterations. Best objective 28,692 with 27 routes.",
+   "status": "Stopped after 0.10 s, 117 iterations. Best objective 28,692 with 27 routes.",
    "seconds": 0.08
   }
  ],
