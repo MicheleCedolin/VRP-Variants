@@ -15,11 +15,15 @@ const { default: createVrpEngine } = await import(pathToFileURL(path.resolve(mod
 const M = await createVrpEngine();
 
 // ---- parse the plain-text instance (same format as native_solve.cpp)
-const tok = readFileSync(instPath, "utf8").split(/\s+/).filter(Boolean).map(BigInt);
+// first line: nd nc dims nvt [ns]  (ns = number of pickup-and-delivery requests, optional)
+const text = readFileSync(instPath, "utf8");
+const eol = text.indexOf("\n");
+const head = text.slice(0, eol).split(/\s+/).filter(Boolean).map(Number);
+const [nd, nc, dims, nvt] = head;
+const ns = head[4] ?? 0;
+const tok = text.slice(eol).split(/\s+/).filter(Boolean).map(BigInt);
 let at = 0;
-const next = () => tok[at++];
-const nd = Number(next()), nc = Number(next()), dims = Number(next()), nvt = Number(next());
-const nl = nd + nc;
+const nl = nd + nc + 2 * ns;
 const take = (n) => { const a = tok.slice(at, at + n); at += n; return a; };
 
 const xy = [];
@@ -37,6 +41,7 @@ for (let t = 0; t < nvt; t++) {
   vt.push(...take(10));
   cap.push(...take(dims));
 }
+const ship = take(ns * (8 + dims));
 const dist = take(nl * nl), dur = take(nl * nl);
 
 // ---- helpers to move int64 arrays into the WASM heap
@@ -47,11 +52,11 @@ const putI64 = (arr) => {
   return ptr;
 };
 
-const ptrs = [x, y, depot, client, del, pick, vt, cap, dist, dur].map(putI64);
-const [px, py, pdepot, pclient, pdel, ppick, pvt, pcap, pdist, pdur] = ptrs;
+const ptrs = [x, y, depot, client, del, pick, ship, vt, cap, dist, dur].map(putI64);
+const [px, py, pdepot, pclient, pdel, ppick, pship, pvt, pcap, pdist, pdur] = ptrs;
 
-const inst = M._pv_instance_create(nd, nc, dims, px, py, pdepot, pclient, pdel, ppick,
-                                   nvt, pvt, pcap, pdist, pdur);
+const inst = M._pv_instance_create_pd(nd, nc, ns, nl, dims, px, py, pdepot, pclient, pdel, ppick, pship,
+                                      nvt, pvt, pcap, pdist, pdur);
 if (!inst) {
   console.error("instance error:", M.UTF8ToString(M._pv_last_error()));
   process.exit(1);
