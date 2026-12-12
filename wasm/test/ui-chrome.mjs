@@ -147,6 +147,70 @@ try {
   await page.click("#openRoutes");
   await setVal("#maxIter", "");
 
+  // ---- 1c. fewer vehicles first (tick box), closed and open: the page shows the objective without the extra
+  //          vehicle cost, so objective and distance equal the native engine's distance; the mixed fleet with
+  //          fixed vehicle costs does not offer the option (box disabled, note shown)
+  for (const combo of ["fleet", "open+fleet"]) {
+    const keySuffix = combo === "fleet" ? ":fleet" : ":open:fleet";
+    await (await page.$$(".card"))[0].click();
+    await page.waitForFunction("document.querySelectorAll('.card')[0].getAttribute('aria-checked') === 'true' && !document.getElementById('solveBtn').disabled", { timeout: 10000 });
+    if (combo === "open+fleet") await page.click("#openRoutes");
+    if (!(await page.$eval("#fleetFirst", (e) => e.checked))) await page.click("#fleetFirst");
+    for (let i = 0; i < index.length; i++) {
+      const ex = index[i];
+      const exp = expected[ex.id + keySuffix];
+      await (await page.$$(".card"))[i].click();
+      await page.waitForFunction(`document.querySelectorAll('.card')[${i}].getAttribute('aria-checked') === 'true' && document.getElementById('solveBtn').disabled === false`, { timeout: 10000 });
+      const disabled = await page.$eval("#fleetFirst", (e) => e.disabled);
+      const noteShown = await page.$eval("#fleetNote", (e) => !e.hidden);
+      if (!exp) {
+        const pr = [];
+        if (!disabled) pr.push("fewer-vehicles box not disabled");
+        if (!noteShown) pr.push("note missing");
+        if (await page.$eval("#fleetFirst", (e) => e.checked)) pr.push("box still ticked");
+        report.cases.push({ id: `${ex.id} [${combo}]`, problems: pr });
+        if (pr.length) fail(`${ex.id} [${combo}]: ${pr.join("; ")}`);
+        else ok(`${ex.id} [${combo}]: option not offered for fixed vehicle costs (box disabled, note shown)`);
+        continue;
+      }
+      const info = await text("#instInfo");
+      const infoProblems = [];
+      if (!/fewer vehicles first/.test(info)) infoProblems.push("tag missing");
+      if (disabled || noteShown) infoProblems.push("box disabled or note shown");
+      await setVal("#seed", exp.seed);
+      await setVal("#maxIter", exp.iters);
+      await page.click("#solveBtn");
+      await finish();
+      const scale = ex.scale ?? 1;
+      const wantCost = scale > 1
+        ? (exp.distance / scale).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+        : exp.distance.toLocaleString("en-US");
+      const got = { cost: await text("#fCost"), dist: await text("#fDist"), routes: await text("#fRoutes"), gap: await text("#fGap"),
+                    state: await page.evaluate(() => document.body.dataset.state), chartNote: await page.$eval("#chartNote", (e) => !e.hidden) };
+      const rows = await page.$$eval("#routesTable tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent)));
+      const custCol = ex.vehicleTypes > 1 ? 2 : 1;
+      const pts = await page.$$eval("#map polyline", (p) => p.map((e) => e.getAttribute("points").trim().split(/\s+/).length));
+      const problems = [...infoProblems];
+      if (got.state !== "done") problems.push("state " + got.state);
+      if (got.cost !== wantCost) problems.push(`objective ${got.cost} != ${wantCost}`);
+      if (got.dist !== wantCost) problems.push(`distance ${got.dist} != ${wantCost}`);
+      if (got.routes !== String(exp.routes)) problems.push(`routes ${got.routes} != ${exp.routes}`);
+      if (got.gap !== "–") problems.push(`gap shown: ${got.gap}`);
+      if (!got.chartNote) problems.push("chart note missing");
+      if (rows.length !== pts.length) problems.push("map routes != table rows");
+      if (combo === "open+fleet" && rows.some((r, k) => Number(r[custCol]) + 1 !== pts[k])) problems.push("map routes do not end at the last customer");
+      report.cases.push({ id: `${ex.id} [${combo}]`, ...got, problems });
+      if (problems.length) fail(`${ex.id} [${combo}]: ${problems.join("; ")}`);
+      else ok(`${ex.id} [${combo}]: objective ${got.cost}, ${got.routes} routes (equals native)`);
+      if (ex.id === "RC208" && combo === "fleet") await page.screenshot({ path: path.join(outDir, "ui-RC208-fleet.png") });
+    }
+    await (await page.$$(".card"))[0].click();
+    await page.waitForFunction("document.querySelectorAll('.card')[0].getAttribute('aria-checked') === 'true' && !document.getElementById('solveBtn').disabled", { timeout: 10000 });
+    await page.click("#fleetFirst");
+    if (combo === "open+fleet") await page.click("#openRoutes");
+  }
+  await setVal("#maxIter", "");
+
   // ---- 2. user table (CSV): feasibility checked from the displayed route table
   await page.click('.seg button[data-src="csv"]');
   await setVal("#csvText", ["x,y,demand", "50,50,0", "60,70,4", "75,60,3", "80,40,5", "65,30,2", "40,20,6", "25,35,4",

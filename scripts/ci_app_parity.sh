@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The browser app's own engine layer (app/assets/model.js + engine.js) on the four bundled examples:
 # sliced session == one-shot == native C++ engine (exported from the original .vrp files), for closed and
-# for open routes.
+# for open routes, and with fewer vehicles first (closed and open; not for the mixed fleet with fixed costs).
 #
 #   scripts/ci_app_parity.sh <native_solve> <app dir> <iters> <out.json> <instances dir> <pyvrp tests/data dir>
 set -euo pipefail
@@ -13,16 +13,18 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 rm -f "$OUT"
 
 fail=0
-run() {  # id file rounding
-  for mode in closed open; do
-    arg=(); [ "$mode" = open ] && arg=(open)
-    "$PYTHON" -I "$HERE/export_instance.py" "$2" "$TMP/$1.$mode.txt" "$3" "${arg[@]}"
-    "$NATIVE" "$TMP/$1.$mode.txt" "$SEED" "$ITERS" - > "$TMP/$1.$mode.json"
-    node "$HERE/../wasm/test/session.mjs" "$APP" "$APP/examples/$1.json" "$SEED" "$ITERS" "$TMP/$1.$mode.json" "$OUT" "${arg[@]}" || fail=1
+run() {  # id file rounding modes...   (modes: closed open fleet open+fleet)
+  local id="$1" file="$2" rnd="$3"; shift 3
+  for mode in "$@"; do
+    arg=(); [ "$mode" != closed ] && arg=("$mode")
+    flags=(); [[ "$mode" == *open* ]] && flags+=(open); [[ "$mode" == *fleet* ]] && flags+=(fleet)
+    "$PYTHON" -I "$HERE/export_instance.py" "$file" "$TMP/$id.$mode.txt" "$rnd" "${flags[@]}"
+    "$NATIVE" "$TMP/$id.$mode.txt" "$SEED" "$ITERS" - > "$TMP/$id.$mode.json"
+    node "$HERE/../wasm/test/session.mjs" "$APP" "$APP/examples/$id.json" "$SEED" "$ITERS" "$TMP/$id.$mode.json" "$OUT" "${arg[@]}" || fail=1
   done
 }
-run X-n101-k25 "$INST/CVRP/X-n101-k25.vrp" round
-run RC208 "$TESTS/RC208.vrp" dimacs
-run PR11A "$INST/MDVRPTW/PR11A.vrp" dimacs
-run X101-FSMFD "$INST/HFVRP/X101-FSMFD.vrp" round
+run X-n101-k25 "$INST/CVRP/X-n101-k25.vrp" round closed open fleet open+fleet
+run RC208 "$TESTS/RC208.vrp" dimacs closed open fleet open+fleet
+run PR11A "$INST/MDVRPTW/PR11A.vrp" dimacs closed open fleet open+fleet
+run X101-FSMFD "$INST/HFVRP/X101-FSMFD.vrp" round closed open
 exit "$fail"

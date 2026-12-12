@@ -24,7 +24,7 @@
 <main>
   <h1>Vehicle routing variants</h1>
   <p class="lead">Route a fleet under time windows, from several depots, or with vehicles of different size and cost. Pick an example or paste your own table, press Solve and watch the routes improve. Everything runs in your browser; nothing is uploaded.</p>
-  <p class="note" id="engineNote">Early version. The search is <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> 0.14.1 (iterated local search) compiled to WebAssembly. On the benchmark instances tested so far it returns exactly the same routes as the Python package for the same seed and iteration limit (the test results are in the repository). Capacitated, time-window, multi-depot, heterogeneous-fleet and open-route problems (a tick box under the instance) are supported; pickup-and-delivery variants are planned.</p>
+  <p class="note" id="engineNote">Early version. The search is <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> 0.14.1 (iterated local search) compiled to WebAssembly. On the benchmark instances tested so far it returns exactly the same routes as the Python package for the same seed and iteration limit (the test results are in the repository). Capacitated, time-window, multi-depot, heterogeneous-fleet and open-route problems are supported (tick boxes under the instance, including “fewer vehicles first”); pickup-and-delivery variants are planned.</p>
 
   <div class="app">
     <div class="controls">
@@ -54,6 +54,8 @@
           <button type="button" id="csvUse">Use this table</button>
         </div>
         <label class="chk"><input type="checkbox" id="openRoutes"> Open routes: vehicles do not return to the depot (OVRP)</label>
+        <label class="chk"><input type="checkbox" id="fleetFirst"> Fewer vehicles first: minimise the number of vehicles, then the distance</label>
+        <p class="note" id="fleetNote" hidden>Not offered for this instance: its vehicles have fixed costs, which already weigh the fleet size against the distance.</p>
         <p class="loadmsg" id="loadMsg" role="alert" hidden></p>
         <div id="instInfo" class="info" hidden></div>
       </section>
@@ -87,7 +89,7 @@
           <div><dt>Gap to best known</dt><dd id="fGap">–</dd></div>
         </dl>
         <figure><svg id="map" role="img" aria-label="Map"></svg></figure>
-        <figure><figcaption>Best cost over time</figcaption><svg id="chart" role="img" aria-label="Convergence chart"></svg></figure>
+        <figure><figcaption>Best cost over time</figcaption><svg id="chart" role="img" aria-label="Convergence chart"></svg><p class="note" id="chartNote" hidden>With fewer vehicles first the line shows the distance of the best solution; it steps up whenever a vehicle is saved.</p></figure>
         <div class="row">
           <button type="button" id="dlBtn" class="secondary" disabled>Download solution (JSON)</button>
         </div>

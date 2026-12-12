@@ -1,5 +1,5 @@
 // Main thread: instance selection, controls, the solving worker, live results.
-import { csvToDoc, features, buildMatrices, routeStats } from "./model.js";
+import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, splitFleetCost, fleetFirstCost } from "./model.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
 import { count } from "./count.js";
 
@@ -19,6 +19,8 @@ const state = {
 const one = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const scaled = (v, scale) => (v === null || v === undefined ? "–" : scale > 1 ? one(v / scale) : fmt(v));
 const sec = (v) => v.toFixed(v < 10 ? 2 : 1) + " s";
+// With "fewer vehicles first" the engine cost is vehicles x M + the original objective; show the objective.
+const shown = (cost, doc) => (cost === null || cost === undefined || !doc.fleetFirst ? cost : splitFleetCost(cost, doc)[1]);
 
 function setStatus(text, error = false) {
   const s = $("status");
@@ -33,6 +35,7 @@ function updateButtons() {
   $("solveBtn").disabled = !ready;
   $("stopBtn").disabled = !state.running;
   document.querySelectorAll(".card, #csvUse, .seg button, #openRoutes").forEach((b) => { b.disabled = state.running; });
+  $("fleetFirst").disabled = state.running || !(state.base && canFleetFirst(state.base));
 }
 
 // ---------- instance ----------
@@ -47,12 +50,18 @@ function setDoc(base) {
   refresh();
 }
 
-// The instance as solved: the loaded one, with open routes if the box is ticked. Best-known values of the
-// closed problem do not apply to open routes, so they are dropped then.
+// The instance as solved: the loaded one, with open routes and/or fewer vehicles first if the boxes are ticked.
+// Best-known values of the standard problem do not apply to those variants, so they are dropped then.
 function refresh() {
   const base = state.base;
   const open = $("openRoutes").checked;
-  const doc = { ...base, open, bks: open ? null : base.bks };
+  const allowFleet = canFleetFirst(base);
+  if (!allowFleet) $("fleetFirst").checked = false;
+  $("fleetNote").hidden = allowFleet;
+  const fleetFirst = $("fleetFirst").checked && allowFleet;
+  $("chartNote").hidden = !fleetFirst;
+  const doc = { ...base, open, fleetFirst, bks: open || fleetFirst ? null : base.bks };
+  if (fleetFirst) doc.fleetM = fleetFirstCost(doc); // the extra cost per vehicle, computed once
   state.doc = doc;
   state.matrices = buildMatrices(doc);
   state.points = [];
@@ -65,7 +74,9 @@ function refresh() {
     el("div", {}, `${doc.nc} customers, ${doc.nd} depot${doc.nd > 1 ? "s" : ""}, ${doc.vehicleTypes.length} vehicle type${doc.vehicleTypes.length > 1 ? "s" : ""}`),
     el("div", { className: "chips" }, ...[doc.variant, ...features(doc)].filter(Boolean).map((t) => el("span", { className: "chip" }, t))),
     el("div", {}, doc.bks ? `Best known objective: ${scaled(doc.bks, doc.scale)}`
-      : open ? "Best-known values of the closed problem do not apply to open routes." : "No best-known value is shown for this instance."),
+      : open ? "Best-known values of the closed problem do not apply to open routes."
+      : fleetFirst ? "Best-known values do not apply when the number of vehicles is minimised first."
+      : "No best-known value is shown for this instance."),
   );
 
   const refs = $("refs");
@@ -153,7 +164,7 @@ function initInstanceSource() {
       $("boxCsv").hidden = !csv;
     }));
   $("csvUse").addEventListener("click", useCsv);
-  $("openRoutes").addEventListener("change", () => { if (state.base && !state.running) refresh(); });
+  for (const id of ["openRoutes", "fleetFirst"]) $(id).addEventListener("change", () => { if (state.base && !state.running) refresh(); });
   $("csvFile").addEventListener("change", async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
@@ -203,24 +214,25 @@ function onProgress(msg, final = false) {
   if (msg.cost !== null && (!state.points.length || msg.cost < state.points[state.points.length - 1].cost))
     state.points.push({ t: msg.elapsed, cost: msg.cost });
 
-  $("fCost").textContent = scaled(msg.cost, doc.scale);
+  $("fCost").textContent = scaled(shown(msg.cost, doc), doc.scale);
   $("fIter").textContent = fmt(msg.iteration);
   $("fTime").textContent = sec(msg.elapsed);
-  $("fGap").textContent = msg.cost !== null && doc.bks ? ((100 * (msg.cost - doc.bks)) / doc.bks).toFixed(2) + " %" : "–";
+  $("fGap").textContent = msg.cost !== null && doc.bks ? ((100 * (shown(msg.cost, doc) - doc.bks)) / doc.bks).toFixed(2) + " %" : "–";
   if (state.result && (msg.result || final)) renderRoutes(state.result);
   drawChartNow(msg.elapsed);
   if (!final) {
     setStatus(`Solving… ${sec(msg.elapsed)} · ${fmt(msg.iteration)} iterations · ` +
-      (msg.cost === null ? "no feasible solution yet" : `best ${scaled(msg.cost, doc.scale)}`));
+      (msg.cost === null ? "no feasible solution yet" : `best ${scaled(shown(msg.cost, doc), doc.scale)}`));
   }
 }
 
 function drawChartNow(elapsed) {
   const { doc } = state;
   const f = (v) => (doc.scale > 1 ? (Number.isInteger(+v.toFixed(1)) ? fmt(v) : one(v)) : fmt(v));
-  const pts = state.points.map((p) => ({ t: p.t, cost: p.cost / doc.scale }));
+  const pts = state.points.map((p) => ({ t: p.t, cost: shown(p.cost, doc) / doc.scale }));
   const limit = state.run ? state.run.timeLimit : elapsed;
   drawChart($("chart"), pts, doc.bks ? doc.bks / doc.scale : null, state.run && !state.run.maxIterations ? limit : Math.max(elapsed, 1), f);
+  if (doc.fleetFirst && pts.length) $("chart").setAttribute("aria-label", "Distance of the best solution over time; it can rise when a vehicle is saved");
 }
 
 function renderRoutes(res) {
@@ -252,7 +264,7 @@ function finish(msg) {
   const res = msg.result;
   state.result = res.feasible ? res : state.result;
   const text = res.feasible
-    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations. Best objective ${scaled(msg.cost, doc.scale)} with ${res.routes.length} routes.`
+    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations. Best objective ${scaled(shown(msg.cost, doc), doc.scale)} with ${res.routes.length} routes.`
     : `No feasible solution after ${sec(msg.elapsed)}. Try a longer time limit${doc.id === "custom" ? ", more vehicles or a larger capacity" : ""}.`;
   setStatus(text, !res.feasible);
   announce(text);
@@ -301,20 +313,22 @@ function download() {
   if (!result) return;
   const payload = {
     instance: { id: doc.id, name: doc.name, variant: doc.variant, customers: doc.nc, depots: doc.nd, rounding: doc.rounding, scale: doc.scale,
-                openRoutes: !!doc.open },
+                openRoutes: !!doc.open, fewerVehiclesFirst: !!doc.fleetFirst },
+    fewerVehiclesFirstNote: doc.fleetFirst ? `Fewer vehicles first: every vehicle used was given an extra fixed cost of ${doc.fleetM} (solver units), larger than the cost of serving each customer on its own route, so the number of vehicles is minimised first and the distance second. 'objectiveWithVehicleCost' includes that extra cost; 'objective' does not.` : undefined,
     openRoutesNote: doc.open ? "Open routes: the distance and duration from every customer back to the depot are 0, so a route ends at its last customer." : undefined,
     engine: $("engineNote").dataset.engine || "PyVRP 0.14.1 (iterated local search), WebAssembly",
     seed: run.seed, timeLimitSeconds: run.timeLimit, maxIterations: run.maxIterations,
     iterations: run.final ? run.final.iterations : result.iterations,
     elapsedSeconds: run.final ? +run.final.elapsed.toFixed(3) : null,
-    objective: result.cost, objectiveInUnits: result.cost !== null ? result.cost / doc.scale : null,
+    objective: shown(result.cost, doc), objectiveInUnits: result.cost !== null ? shown(result.cost, doc) / doc.scale : null,
+    objectiveWithVehicleCost: doc.fleetFirst ? result.cost : undefined,
     distance: result.distance,
     note: "Costs are integers in the instance's solver units; divide by 'scale' for the usual units. 'customers' are numbered 1..n in instance order.",
     routes: result.routes.map((r) => ({ vehicleType: r.vehicleType + 1, customers: r.visits.map((c) => c + 1) })),
   };
   count("download-variants");
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
-  const a = el("a", { href: url, download: `${doc.id}${doc.open ? "-open" : ""}-seed${run.seed}.json` });
+  const a = el("a", { href: url, download: `${doc.id}${doc.open ? "-open" : ""}${doc.fleetFirst ? "-fleet" : ""}-seed${run.seed}.json` });
   document.body.append(a);
   a.click();
   a.remove();

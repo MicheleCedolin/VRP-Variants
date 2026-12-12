@@ -29,6 +29,45 @@ export function buildMatrices(doc) {
   return { dist, dur: base.dur === base.dist ? dist : openReturn(base.dur, doc) };
 }
 
+// Fewer vehicles first (hierarchical objective of the OVRP literature: fleet size, then distance).
+// Every vehicle used costs an extra fixed amount M that is larger than the cost of the solution that serves
+// each customer on its own route (the "star" solution, computed from the closed matrices). Under the triangle
+// inequality no solution costs more than that, so a solution with fewer vehicles always has the lower total
+// cost and, for a given number of vehicles, the original objective decides. Offered only when no vehicle type
+// has a fixed cost of its own (with fixed costs the order would only be approximate).
+// scripts/export_instance.py fleet_first() computes the same number for the Python parity tests.
+export function canFleetFirst(doc) {
+  return doc.vehicleTypes.every((v) => v[3] === 0);
+}
+
+export function fleetFirstCost(doc) {
+  const { nd, nc } = doc;
+  const n = nd + nc;
+  const { dist, dur } = buildClosedMatrices(doc, doc.matrices);
+  let star = 0;
+  for (let c = 0; c < nc; c++) {
+    let outD = 0, backD = 0, outT = 0, backT = 0;
+    for (let d = 0; d < nd; d++) {
+      outD = Math.max(outD, dist[d * n + nd + c]);
+      backD = Math.max(backD, dist[(nd + c) * n + d]);
+      outT = Math.max(outT, dur[d * n + nd + c]);
+      backT = Math.max(backT, dur[(nd + c) * n + d]);
+    }
+    star += Math.max(...doc.vehicleTypes.map((v) => v[8] * (outD + backD) + v[9] * (outT + backT)));
+  }
+  return star + 1;
+}
+
+// M of a document (doc.fleetM caches it, the matrices are large).
+const vehicleCost = (doc) => doc.fleetM ?? fleetFirstCost(doc);
+
+// Splits an engine cost of a fleet-first solve into [vehicles, original objective] (the original objective
+// is always smaller than M, so the division is exact).
+export function splitFleetCost(cost, doc) {
+  const m = vehicleCost(doc);
+  return [Math.floor(cost / m), cost % m];
+}
+
 function buildClosedMatrices(doc, m) {
   const n = doc.nd + doc.nc;
   if (!m.formula) return { dist: m.dist, dur: m.dur };
@@ -50,6 +89,8 @@ function buildClosedMatrices(doc, m) {
 export function docToArrays(doc) {
   const { nd, nc, dims } = doc;
   const { dist, dur } = buildMatrices(doc);
+  const m = doc.fleetFirst ? vehicleCost(doc) : 0;
+  const types = doc.vehicleTypes.map((v) => (m ? [v[0], v[1], v[2], v[3] + m, ...v.slice(4)] : v));
   return {
     nd, nc, dims, nvt: doc.vehicleTypes.length,
     x: doc.x.map(big), y: doc.y.map(big),
@@ -57,7 +98,7 @@ export function docToArrays(doc) {
     client: doc.client.flat().map(big),
     del: doc.delivery.flat().map(big),
     pick: doc.pickup.flat().map(big),
-    vt: doc.vehicleTypes.flat().map(big),
+    vt: types.flat().map(big),
     cap: doc.capacity.flat().map(big),
     dist: dist.map(big), dur: dur.map(big),
   };
@@ -73,6 +114,7 @@ export function features(doc) {
   if (doc.pickup.some((p) => p.some((v) => v > 0))) tags.push("pickups");
   if (doc.vehicleTypes.some((v) => v[3] !== 0)) tags.push("fixed vehicle costs");
   if (doc.open) tags.push("open routes");
+  if (doc.fleetFirst) tags.push("fewer vehicles first");
   return tags;
 }
 

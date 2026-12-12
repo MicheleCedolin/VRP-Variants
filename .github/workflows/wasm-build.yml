@@ -72,6 +72,17 @@ jobs:
           .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
             --instance $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp \
             --round dimacs --seeds 1 2 --iters 1000 --open --json build/parity-native-open.json 2>&1 | tee -a build/parity-native.log
+          # fewer vehicles first (a fixed cost per vehicle larger than the one-customer-per-route solution),
+          # closed and open; only for fleets without fixed vehicle costs
+          I=instances-src
+          for flags in "--fleet" "--fleet --open"; do
+            .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+              --instance $D/RC208.vrp $D/PR11A.vrp \
+              --round dimacs --seeds 1 2 --iters 1000 $flags 2>&1 | tee -a build/parity-native.log
+            .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+              --instance $I/CVRP/X-n101-k25.vrp \
+              --round round --seeds 1 2 --iters 1000 $flags 2>&1 | tee -a build/parity-native.log
+          done
 
       - name: Install Emscripten
         run: |

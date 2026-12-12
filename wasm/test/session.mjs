@@ -3,8 +3,9 @@
 //   (a) the one-shot pv_solve_simple call through the same instance, and
 //   (b) the native C++ engine on the instance exported from the .vrp file.
 //
-//   node session.mjs <app dir> <example.json> <seed> <iters> <native.json> [out.json] [open]
-// With "open" the document is solved with open routes (client -> depot distances 0).
+//   node session.mjs <app dir> <example.json> <seed> <iters> <native.json> [out.json] [open|fleet|open+fleet]
+// With "open" the document is solved with open routes (client -> depot distances 0), with "fleet" with fewer
+// vehicles first (a fixed cost per vehicle, see model.js fleetFirstCost); "open+fleet" is both.
 //
 // Exit status 1 on any difference. With out.json, appends {id: {cost, routes}} for the UI test.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -17,8 +18,10 @@ const assets = path.resolve(appDir, "assets");
 const { loadEngine, Session, createInstance, readResult } = await import(pathToFileURL(path.join(assets, "engine.js")).href);
 
 const doc = JSON.parse(readFileSync(docPath, "utf8"));
-if (mode === "open") doc.open = true;
-const label = doc.id + (doc.open ? " [open]" : "");
+const flags = new Set((mode ?? "").split("+"));
+if (flags.has("open")) doc.open = true;
+if (flags.has("fleet")) doc.fleetFirst = true;
+const label = doc.id + (doc.open ? " [open]" : "") + (doc.fleetFirst ? " [fleet]" : "");
 const M = await loadEngine();
 
 // (a) one-shot
@@ -63,6 +66,6 @@ console.log(`OK   ${label} seed=${seed} iters=${iters} slices=${slices} cost=${o
 
 if (outPath && outPath !== "-") {
   const all = existsSync(outPath) ? JSON.parse(readFileSync(outPath, "utf8")) : {};
-  all[doc.id + (doc.open ? ":open" : "")] = { seed, iters, cost: oneShot.cost, routes: oneShot.routes.length, distance: oneShot.distance };
+  all[doc.id + (doc.open ? ":open" : "") + (doc.fleetFirst ? ":fleet" : "")] = { seed, iters, cost: oneShot.cost, routes: oneShot.routes.length, distance: oneShot.distance };
   writeFileSync(outPath, JSON.stringify(all, null, 1));
 }

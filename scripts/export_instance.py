@@ -28,6 +28,30 @@ def open_routes(data: pyvrp.ProblemData) -> pyvrp.ProblemData:
     return data.replace(distance_matrices=[mats[0]], duration_matrices=[mats[1]])
 
 
+def fleet_first(data: pyvrp.ProblemData) -> pyvrp.ProblemData:
+    """Fewer vehicles first (hierarchical objective: fleet size, then distance). Every vehicle used costs an extra
+    fixed amount M, larger than the cost of the solution that serves each customer on its own route; the browser
+    app does the same in app/assets/model.js (fleetFirstCost). Call it on the closed problem, before open_routes().
+    Only for fleets without fixed vehicle costs."""
+    import numpy as np
+
+    if data.num_profiles != 1:
+        raise ValueError("only a single routing profile is supported")
+    vts = data.vehicle_types()
+    if any(v.fixed_cost for v in vts):
+        raise ValueError("fleet_first is only defined for fleets without fixed vehicle costs")
+    nd = data.num_depots
+    dist = np.array(data.distance_matrix(0))
+    dur = np.array(data.duration_matrix(0))
+    out_d, back_d = dist[:nd, nd:].max(axis=0), dist[nd:, :nd].max(axis=1)
+    out_t, back_t = dur[:nd, nd:].max(axis=0), dur[nd:, :nd].max(axis=1)
+    per_client = np.max(
+        [v.unit_distance_cost * (out_d + back_d) + v.unit_duration_cost * (out_t + back_t) for v in vts], axis=0
+    )
+    m = int(per_client.sum()) + 1
+    return data.replace(vehicle_types=[v.replace(fixed_cost=m) for v in vts])
+
+
 def export(data: pyvrp.ProblemData, path: str) -> None:
     if data.num_profiles != 1:
         raise ValueError("only a single routing profile is supported")
@@ -85,7 +109,10 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
 if __name__ == "__main__":
     src, dst = sys.argv[1], sys.argv[2]
     rounding = sys.argv[3] if len(sys.argv) > 3 else "dimacs"
+    flags = set(sys.argv[4:])  # "open" and/or "fleet"
     data = pyvrp.read(src, round_func=rounding)
-    if len(sys.argv) > 4 and sys.argv[4] == "open":
+    if "fleet" in flags:
+        data = fleet_first(data)  # on the closed problem
+    if "open" in flags:
         data = open_routes(data)
     export(data, dst)
