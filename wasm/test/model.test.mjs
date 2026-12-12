@@ -1,0 +1,115 @@
+// Unit test of the instance model (app/assets/model.js): the backhaul rule (VRPB) in tables and examples.
+//   node model.test.mjs <app dir>
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+import { readFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+
+const app = path.resolve(process.argv[2]);
+const m = await import(pathToFileURL(path.join(app, "assets/model.js")).href);
+const BLOCK = 2 ** 44;
+
+// A table with two deliveries and two backhauls (the first row is the depot).
+const table = `x,y,demand,backhaul
+0,0,0,0
+10,0,5,0
+0,10,4,0
+-10,0,0,3
+0,-10,0,6`;
+const doc = m.csvToDoc(table, { capacity: 20, vehicles: 4, rounding: "round", name: "t" });
+assert.equal(doc.matrices.backhaul, true);
+assert.deepEqual(doc.pickup, [[0], [0], [3], [6]]);
+assert.deepEqual(doc.delivery, [[5], [4], [0], [0]]);
+const { dist, dur } = m.buildMatrices(doc);
+const n = 5, at = (i, j) => dist[i * n + j];
+// depot -> backhaul and backhaul -> linehaul are blocked; everything else is the rounded Euclidean distance
+for (const b of [3, 4]) assert.equal(at(0, b), BLOCK, `depot -> backhaul ${b}`);
+for (const b of [3, 4]) for (const l of [1, 2]) assert.equal(at(b, l), BLOCK, `backhaul ${b} -> linehaul ${l}`);
+assert.equal(at(0, 1), 10);
+assert.equal(at(1, 3), 20);      // linehaul -> backhaul is allowed and normal
+assert.equal(at(3, 4), 14);      // backhaul -> backhaul
+assert.equal(at(3, 0), 10);      // backhaul -> depot
+assert.equal(at(1, 2), 14);      // linehaul -> linehaul
+assert.deepEqual(dur, dist);     // the duration matrix has the rule too, as in PyVRP
+assert.ok(m.features(doc).includes("deliveries before pickups"));
+assert.equal(m.canFleetFirst(doc), false);
+assert.match(m.fleetFirstBlocker(doc), /before pickups/);
+
+// open routes keep the rule and only zero the way back to the depot
+const open = m.buildMatrices({ ...doc, open: true }).dist;
+for (const b of [3, 4]) assert.equal(open[0 * n + b], BLOCK);
+for (let c = 1; c < n; c++) assert.equal(open[c * n + 0], 0);
+
+// the rule can be switched off: then pickups are plain pickups, nothing is blocked
+const free = m.csvToDoc(table, { capacity: 20, vehicles: 4, rounding: "round", name: "t", backhaulFirst: false });
+assert.equal(free.matrices.backhaul, undefined);
+assert.ok(!m.buildMatrices(free).dist.includes(BLOCK));
+assert.equal(m.canFleetFirst(free), true);
+
+// a customer with both quantities is only allowed without the rule
+const both = "x,y,demand,backhaul\n0,0,0,0\n5,0,2,2\n0,5,3,0\n";
+assert.throws(() => m.csvToDoc(both, { capacity: 10, vehicles: 2, rounding: "round" }), /either a demand or a backhaul/);
+assert.equal(m.csvToDoc(both, { capacity: 10, vehicles: 2, rounding: "round", backhaulFirst: false }).matrices.backhaul, undefined);
+
+// a table without a backhaul column is unchanged: no rule, no pickups
+const plain = m.csvToDoc("x,y,demand\n0,0,0\n5,0,2\n0,5,3\n", { capacity: 10, vehicles: 2, rounding: "round" });
+assert.equal(plain.matrices.backhaul, undefined);
+assert.ok(plain.pickup.every((p) => p[0] === 0));
+assert.equal(m.canFleetFirst(plain), true);
+assert.equal(m.fleetFirstBlocker(plain), "");
+
+// a backhaul quantity above the capacity is rejected, like a demand
+assert.throws(() => m.csvToDoc("x,y,demand,backhaul\n0,0,0,0\n5,0,0,30\n0,5,3,0\n", { capacity: 10, vehicles: 2, rounding: "round" }), /exceeds the vehicle capacity/);
+
+// the bundled VRPB example carries the rule
+const ex = JSON.parse(await readFile(path.join(app, "examples/X-n101-50-k13.json"), "utf8"));
+assert.equal(ex.variant, "VRPB");
+assert.equal(ex.matrices.backhaul, true);
+assert.equal(m.canFleetFirst(ex), false);
+const exd = m.buildMatrices(ex).dist, N = ex.nd + ex.nc;
+assert.equal(exd.filter((v) => v === BLOCK).length, 50 + 50 * 50);   // 50 depot->backhaul + 50 backhaul x 50 linehaul
+assert.ok(exd.every((v) => v === BLOCK || v < 2000));
+console.log("OK   backhaul rule (VRPB): matrices, open routes, tables, example, fewer-vehicles-first blocked");
+
+// ---- pickup-and-delivery requests (PDPTW) ----
+const li = JSON.parse(await readFile(path.join(app, "examples/lc101.json"), "utf8"));
+assert.equal(li.variant, "PDPTW");
+assert.equal(li.nc, 0);
+assert.equal(li.ns, 53);
+assert.equal(m.numLocations(li), 1 + 2 * 53);
+assert.equal(li.x.length, 107);
+// the matrices follow the engine's order: Euclidean distance x 1000, rounded
+const ld = m.buildMatrices(li).dist, NL = 107;
+assert.equal(ld.length, NL * NL);
+for (const [i, j] of [[0, 1], [1, 2], [5, 90], [106, 0]]) {
+  assert.equal(ld[i * NL + j], Math.round(1000 * Math.hypot(li.x[i] - li.x[j], li.y[i] - li.y[j])), `dist ${i} ${j}`);
+}
+// labels: customers by number, requests as P / D
+assert.equal(m.visitLabel(li, 0), "P1");
+assert.equal(m.visitLabel(li, 1), "D1");
+assert.equal(m.visitLabel(li, 2 * 52 + 1), "D53");
+assert.equal(m.visitLabel({ nc: 3, ns: 1 }, 2), "3");
+assert.equal(m.visitLabel({ nc: 3, ns: 1 }, 3), "P1");
+// arrays for the engine: one row of 8 + dims values per request
+const arr = m.docToArrays(li);
+assert.equal(arr.ns, 53);
+assert.equal(arr.nl, 107);
+assert.equal(arr.ship.length, 53 * (8 + li.dims));
+assert.equal(arr.ship[0], 1n);      // pickup location of request 1 (after the depot)
+assert.equal(arr.ship[1], 2n);      // its delivery location
+assert.equal(arr.ship[8], BigInt(li.shipments[0][6]));  // amount
+// fewer vehicles first: M above every star-route cost (each pickup and delivery counts as a stop)
+const M = m.fleetFirstCost(li);
+let star = 0;
+for (let k = 1; k < NL; k++) star += ld[k] + ld[k * NL];
+assert.equal(M, star + 1);
+// load of a route: pickup of request 1 and 2, delivery of 1, delivery of 2 -> two requests on board at most
+const two = { nd: 1, nc: 0, ns: 2, pickup: [], delivery: [], shipments: [[0, 9, 0, 0, 9, 0, 10], [0, 9, 0, 0, 9, 0, 7]], vehicleTypes: [[1, 0, 0, 0, 0, 9, 9, 9, 1, 0]], capacity: [[100]] };
+const flat = { dist: new Array(25).fill(1), dur: new Array(25).fill(0) };
+const st = m.routeStats(two, { vehicleType: 0, visits: [0, 2, 1, 3] }, flat);
+assert.equal(st.load, 17);
+assert.equal(st.dist, 5);
+assert.equal(m.routeStats(two, { vehicleType: 0, visits: [0, 1, 2, 3] }, flat).load, 10);
+assert.ok(m.features(li).includes("pickup and delivery pairs"));
+assert.ok(m.features(li).includes("time windows"));
+console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine arrays, fleet cost, route load");

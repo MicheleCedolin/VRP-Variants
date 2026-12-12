@@ -23,8 +23,8 @@ export function createInstance(M, doc) {
     ptrs.push(ptr);
     return ptr;
   };
-  const a = [p.x, p.y, p.depot, p.client, p.del, p.pick, p.vt, p.cap, p.dist, p.dur].map(put);
-  const inst = M._pv_instance_create(p.nd, p.nc, p.dims, a[0], a[1], a[2], a[3], a[4], a[5], p.nvt, a[6], a[7], a[8], a[9]);
+  const a = [p.x, p.y, p.depot, p.client, p.del, p.pick, p.ship, p.vt, p.cap, p.dist, p.dur].map(put);
+  const inst = M._pv_instance_create_pd(p.nd, p.nc, p.ns, p.nl, p.dims, a[0], a[1], a[2], a[3], a[4], a[5], a[6], p.nvt, a[7], a[8], a[9], a[10]);
   for (const ptr of ptrs) M._free(ptr);
   if (!inst) throw new Error("The instance was rejected: " + lastError(M));
   return inst;

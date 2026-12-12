@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://michelecedolin.goatcounter.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>VRP Variants · Learn: vehicle routing variants and how the search works</title>
+<meta name="description" content="A short guide to vehicle routing variants (time windows, several depots, mixed fleets, open routes, fewer vehicles first), how the PyVRP search works, and how the results in this app are checked.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#1b1a17">
+<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/family.css">
+</head>
+<body>
+<div class="fam-bar"><div class="fam-in"><a class="fam-home" href="https://michelecedolin.com/"><span class="fam-mono" aria-hidden="true">MC</span>Michele Cedolin</a><span class="fam-desk">Research software</span><div class="fam-apps" role="navigation" aria-label="Other tools"><a href="https://michelecedolin.com/VRP-Learn/">VRP Solver</a><a href="index.html" aria-current="page">VRP Variants</a></div></div></div>
+<nav>
+  <span class="brand fam-name"><svg class="fam-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 13 L5 9 L7 3.5 L11.5 6 Z M12 13 L19 10 L20 17 L14 19.5 Z"/><rect class="d" x="9.5" y="10.5" width="5" height="5"/></svg>VRP Variants</span>
+  <a href="index.html">Solver</a>
+  <a class="active" href="learn.html">Learn</a>
+  <a href="https://github.com/MicheleCedolin/VRP-Variants">GitHub</a>
+</nav>
+<main class="learn">
+  <h1>Learn: vehicle routing variants</h1>
+  <p class="lead">A vehicle routing problem asks for a set of routes, one per vehicle, that serves every customer at the lowest cost. The textbook version only limits the load a vehicle can carry. Real fleets also have opening hours, several depots, vehicles of different size and cost, or drivers who do not return to the depot. Each of these changes the problem, and a few of them change what a good answer looks like. This page explains the variants the <a href="index.html">Solver</a> handles, how its search works and how far you can trust a result.</p>
+
+  <h2 id="variants">The variants in the Solver</h2>
+  <div class="tablewrap">
+  <table class="vtable">
+    <thead><tr><th>Variant</th><th>What changes</th><th>Example in the Solver</th></tr></thead>
+    <tbody>
+      <tr><td>CVRP, capacitated</td><td>Every customer has a demand; the load of a route may not exceed the vehicle capacity. One depot.</td><td>X-n101-k25 (Uchoa et al. 2017)</td></tr>
+      <tr><td>VRPTW, time windows</td><td>A customer can only be served between its ready time and its due time; a vehicle that arrives early waits. Time becomes a second constraint next to capacity (Solomon 1987).</td><td>RC208 (Solomon)</td></tr>
+      <tr><td>MDVRPTW, several depots</td><td>Vehicles start at different depots, and the model decides which depot serves which customers.</td><td>PR11A, 4 depots, 360 customers</td></tr>
+      <tr><td>HFVRP, mixed fleet</td><td>Vehicle types differ in capacity, fixed cost and cost per distance, so the fleet composition is part of the decision.</td><td>X101-FSMFD, 5 vehicle types</td></tr>
+      <tr><td>VRPB, backhauls</td><td>Customers are either linehaul (goods to deliver) or backhaul (goods to collect). On a route all deliveries come before the first pickup, so that the vehicle never has to move goods that are still on board. PyVRP states this in the distance matrix, and so does the Solver (Queiroga et al. 2020).</td><td>X-n101-50-k13, 50 linehaul and 50 backhaul customers</td></tr>
+      <tr><td>PDPTW, pickup and delivery</td><td>The unit of demand is a request: goods are picked up at one place and delivered at another, by the same vehicle, the pickup first, and both stops have a time window. The load rises at the pickup and falls at the delivery, so the capacity limit applies to the goods on board at any moment (Li and Lim 2003).</td><td>lc101, 53 requests</td></tr>
+      <tr><td>OVRP, open routes</td><td>A vehicle ends at its last customer instead of returning to the depot (for example hired drivers or couriers). The cost of the way back is zero (Sariklis and Powell 2000; Li, Golden and Wasil 2007).</td><td>Tick “Open routes” on any example</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note">On a map, a triangle pointing up is the pickup of a request and one pointing down its delivery; in the route table they are written P3 and D3 for request 3. Pickup-and-delivery instances are measured in thousandths (Euclidean distance times 1000, rounded), so costs are shown with two decimals.</p>
+
+  <h2 id="search">How the search works</h2>
+  <p>The Solver runs the search of <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> 0.14.1 (Wouda, Lan and Kool 2024), compiled from C++ to WebAssembly so that it runs in your browser. It is an <b>iterated local search</b>:</p>
+  <ol>
+    <li><b>Start.</b> Build an initial solution.</li>
+    <li><b>Perturb and improve.</b> In every iteration, change the current solution a little and then apply a local search: repeatedly move a customer to another route, swap two customers, exchange the tails of two routes, and so on, as long as that lowers the cost. This is the part that takes almost all the time.</li>
+    <li><b>Accept or reject.</b> The new solution replaces the current one if it is better than the current one or better than the current solution some iterations ago (late acceptance hill climbing; Burke and Bykov 2017). Accepting some worse solutions lets the search leave a local optimum.</li>
+    <li><b>Keep the best.</b> The best feasible solution found is remembered and, when it improves, searched once more more exhaustively. If nothing improves for a very long time, the search restarts from the best solution.</li>
+  </ol>
+  <p>The search is allowed to visit <b>infeasible</b> solutions, for example a route with too much load or a late arrival, but it pays a penalty for them. The penalties are adjusted while the search runs: when too few of the recent solutions are feasible they go up, when most are feasible they go down. This lets the search cross infeasible regions on the way to better feasible solutions. The numbers in the result panel always refer to the best <i>feasible</i> solution.</p>
+  <p>All arithmetic is done with integers, as in PyVRP. The Solver multiplies or rounds coordinates according to the rounding rule of the instance (for example Euclidean distance rounded to an integer for the X instances, or ten times the distance truncated for the DIMACS time-window instances), so the numbers are comparable with published values.</p>
+
+  <h2 id="open">Open routes and fewer vehicles first</h2>
+  <p>With open routes the distance from the last customer back to the depot counts as zero. If the cost is only distance, the model has no reason to save vehicles any more: an extra vehicle is free and often shortens the total distance. That is why, on RC208, the closed problem uses 4 routes but the open problem uses about 9 (typical result of a short run).</p>
+  <p>The open vehicle routing problem is therefore usually stated with two ordered goals: first the fewest vehicles, then the shortest distance. The Solver does this with the box <b>Fewer vehicles first</b>. Every vehicle that is used gets an extra cost <i>M</i> that is larger than any distance cost the solution can have. <i>M</i> is the sum, over the customers, of the longest trip from a depot to the customer and back; under the triangle inequality no solution can cost more than that in distance, so a solution with one vehicle fewer always wins and the distance only decides between solutions with the same number of vehicles. The result panel subtracts the extra cost again and shows the distance. The box is not offered when vehicle types have fixed costs, because those already trade fleet size against distance.</p>
+  <p class="note">A large <i>M</i> has a price: the search treats one vehicle more or less as an enormous step and the distance as a small detail, which makes it harder to improve the distance. In a small experiment on six instances of the open vehicle routing benchmark (two seeds, about 20 s per run, run times not exactly equal) the fleet equalled the best known in 9 of 12 runs with <i>M</i> as above, and the distance was on average about 4% above the best known in those runs. Imposing the best known fleet as a limit and using no extra cost reached that fleet in all 12 runs, at about 2% above. A smaller <i>M</i> and a two-stage search were not better overall. Treat this as an indication, not as a measurement. The Solver keeps <i>M</i> because it needs no knowledge of the fleet size and keeps the order of the goals exact; if you know the fleet you want, give that number of vehicles for your own table instead of ticking the box. The table and the caveats are in the repository (docs/ovrp-fleet-experiment.md).</p>
+
+  <h2 id="read">Reading a result</h2>
+  <ul>
+    <li><b>Objective</b> is the cost the search minimises: the total distance, including fixed vehicle costs where the instance has them.</li>
+    <li><b>Gap to best known</b> compares with the best published solution of the instance, when there is one for the problem as you set it. Open routes and fewer vehicles first change the problem, so the gap is not shown for them.</li>
+    <li><b>Same seed, same iteration limit, same result.</b> The search is deterministic. A time limit instead of an iteration limit makes the result depend on the speed of your device.</li>
+    <li>Different seeds give different results. For anything you want to report, run several seeds and look at the spread, not at the single best run.</li>
+  </ul>
+
+  <h2 id="check">How the engine is checked</h2>
+  <p>The C++ search loop is a port of the Python code of PyVRP 0.14.1; the PyVRP core is used unchanged. For the same seed and iteration limit, the port gives the same iteration trace and the same final routes as the Python package on the instances tested (capacitated, time windows, several depots, mixed fleet, open routes, fewer vehicles first), and the WebAssembly build gives the same as the native build. The tests run automatically in GitHub Actions; the reports are in the repository.</p>
+  <p>Against the literature, the open routes problem with fewer vehicles first was tried on the 24 classical instances (Christofides and Fisher, and Golden et al.), with runs of a few seconds to one minute. The number of vehicles equals the best known value on 23 of the 24 instances, and the distance is within 2 % of the best known on 21 of those 23, with two clearly worse instances. A general solver with short runs is not expected to match algorithms built for this problem, so these numbers show that the model is right, not that the Solver beats the literature.</p>
+
+  <h2 id="try">Three things to try</h2>
+  <ol>
+    <li>Solve RC208 closed, then tick <b>Open routes</b> and solve again. Count the routes. Then also tick <b>Fewer vehicles first</b>.</li>
+    <li>Solve X-n101-k25 with seeds 1, 2 and 3 and the same iteration limit. How large is the spread?</li>
+    <li>Solve PR11A for 5 and then for 30 seconds. How much does the extra time buy?</li>
+  </ol>
+
+  <h2 id="refs">References</h2>
+  <ul class="reflist">
+    <li>Burke, E. K., and Bykov, Y. (2017). The late acceptance hill-climbing heuristic. <i>European Journal of Operational Research</i> 258(1), 70–78. <a href="https://doi.org/10.1016/j.ejor.2016.07.012">doi:10.1016/j.ejor.2016.07.012</a></li>
+    <li>Li, H., and Lim, A. (2003). A metaheuristic for the pickup and delivery problem with time windows. <i>International Journal on Artificial Intelligence Tools</i> 12(2), 173–186.</li>
+    <li>Queiroga, E. et al. (2020). On the exact solution of vehicle routing problems with backhauls. <i>European Journal of Operational Research</i> 287(1), 76–89.</li>
+    <li>Li, F., Golden, B., and Wasil, E. (2007). The open vehicle routing problem: algorithms, large-scale test problems, and computational results. <i>Computers &amp; Operations Research</i> 34(10), 2918–2930.</li>
+    <li>Sariklis, D., and Powell, S. (2000). A heuristic method for the open vehicle routing problem. <i>Journal of the Operational Research Society</i> 51(5), 564–573.</li>
+    <li>Solomon, M. M. (1987). Algorithms for the vehicle routing and scheduling problems with time window constraints. <i>Operations Research</i> 35(2), 254–265.</li>
+    <li>Toth, P., and Vigo, D. (eds.) (2014). <i>Vehicle Routing: Problems, Methods, and Applications</i>, 2nd ed. SIAM.</li>
+    <li>Uchoa, E., Pecin, D., Pessoa, A., Poggi, M., Vidal, T., and Subramanian, A. (2017). New benchmark instances for the capacitated vehicle routing problem. <i>European Journal of Operational Research</i> 257(3), 845–858.</li>
+    <li>Vidal, T., Crainic, T. G., Gendreau, M., and Prins, C. (2014). A unified solution framework for multi-attribute vehicle routing problems. <i>European Journal of Operational Research</i> 234(3), 658–673. (Its electronic companion lists the best known open-route solutions.)</li>
+    <li>Wouda, N. A., Lan, L., and Kool, W. (2024). PyVRP: a high-performance VRP solver package. <i>INFORMS Journal on Computing</i> 36(4), 943–955. <a href="https://doi.org/10.1287/ijoc.2023.0055">doi:10.1287/ijoc.2023.0055</a></li>
+  </ul>
+  <p class="small">Last updated: 2026-12-12. Developer: Michele Cedolin.</p>
+</main>
+<div class="fam-foot"><span class="fam-mono" aria-hidden="true">MC</span><span>Research software by <a href="https://michelecedolin.com/">Michele Cedolin</a></span><span class="fam-links"><a href="index.html">Solver</a><a href="learn.html">Learn</a><a href="https://github.com/MicheleCedolin/VRP-Variants">GitHub</a><a href="privacy.html">Privacy</a><a href="https://michelecedolin.com/">michelecedolin.com</a></span><span class="fam-contact">Search engine: <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> (MIT), Wouda, Lan and Kool (2024), <i>INFORMS Journal on Computing</i> 36(4), <a href="https://doi.org/10.1287/ijoc.2023.0055">doi:10.1287/ijoc.2023.0055</a>.</span></div>
+<script type="module" src="assets/page.js"></script>
+</body>
+</html>

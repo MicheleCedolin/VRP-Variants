@@ -82,3 +82,14 @@ main > h2 { font-size: 1.1rem; margin: 1.4rem 0 .4rem; }
 main > p, main > ul { max-width: 78ch; }
 .chk { display: flex; gap: .5rem; align-items: flex-start; margin: .8rem 0 .2rem; font-size: .9rem; }
 .chk input { margin-top: .25rem; }
+
+/* Learn page */
+.learn { max-width: 860px; }
+.learn h2 { margin-top: 1.8rem; font-size: 1.25rem; }
+.learn p, .learn li { max-width: 78ch; }
+.learn ol, .learn ul { padding-left: 1.3rem; }
+.learn li { margin: .3rem 0; }
+.vtable { width: 100%; }
+.vtable th, .vtable td { text-align: left; white-space: normal; vertical-align: top; }
+.vtable td:first-child { font-weight: 600; white-space: nowrap; }
+.reflist { font-size: .9rem; color: var(--muted); }

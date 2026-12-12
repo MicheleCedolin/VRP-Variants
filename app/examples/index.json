@@ -58,5 +58,36 @@
   "file": "X101-FSMFD.json",
   "bytes": 4044,
   "matrices": "formula"
+ },
+ {
+  "id": "lc101",
+  "name": "Li and Lim lc101 (53 pickup-and-delivery requests, time windows)",
+  "variant": "PDPTW",
+  "reference": "Li, H. and Lim, A. (2003). A metaheuristic for the pickup and delivery problem with time windows. International Journal on Artificial Intelligence Tools 12(2), 173-186. Instance as distributed with the PyVRP benchmark instances; distances scaled by 1000.",
+  "doi": "",
+  "scale": 1000,
+  "bks": 828937,
+  "requests": 53,
+  "clients": 0,
+  "depots": 1,
+  "vehicleTypes": 1,
+  "file": "lc101.json",
+  "bytes": 4226,
+  "matrices": "formula"
+ },
+ {
+  "id": "X-n101-50-k13",
+  "name": "X-n101-50-k13 (100 customers, backhauls)",
+  "variant": "VRPB",
+  "reference": "Queiroga, E. et al. (2020). On the exact solution of vehicle routing problems with backhauls. European Journal of Operational Research 287(1), 76-89. Built on the X set of Uchoa et al. (2017).",
+  "doi": "10.1016/j.ejor.2020.04.047",
+  "scale": 1,
+  "bks": null,
+  "clients": 100,
+  "depots": 1,
+  "vehicleTypes": 1,
+  "file": "X-n101-50-k13.json",
+  "bytes": 3888,
+  "matrices": "formula"
  }
 ]

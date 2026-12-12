@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The browser app's own engine layer (app/assets/model.js + engine.js) on the four bundled examples:
+# The browser app's own engine layer (app/assets/model.js + engine.js) on the bundled examples:
 # sliced session == one-shot == native C++ engine (exported from the original .vrp files), for closed and
-# for open routes, and with fewer vehicles first (closed and open; not for the mixed fleet with fixed costs).
+# for open routes, and with fewer vehicles first (closed and open; not for the mixed fleet with fixed costs nor for the backhaul instance).
 #
 #   scripts/ci_app_parity.sh <native_solve> <app dir> <iters> <out.json> <instances dir> <pyvrp tests/data dir>
 set -euo pipefail
@@ -27,4 +27,6 @@ run X-n101-k25 "$INST/CVRP/X-n101-k25.vrp" round closed open fleet open+fleet
 run RC208 "$TESTS/RC208.vrp" dimacs closed open fleet open+fleet
 run PR11A "$INST/MDVRPTW/PR11A.vrp" dimacs closed open fleet open+fleet
 run X101-FSMFD "$INST/HFVRP/X101-FSMFD.vrp" round closed open
+run X-n101-50-k13 "$TESTS/X-n101-50-k13.vrp" round closed open
+run lc101 "$INST/PDPTW/Li100/lc101.vrp" exact closed open fleet open+fleet
 exit "$fail"

@@ -22,7 +22,7 @@ function colourRanks(centroids, cx, cy) {
 
 export function drawMap(svg, doc, routes, open = false) {
   const W = 640, H = 440;
-  const n = doc.nd + doc.nc;
+  const n = doc.nd + doc.nc + 2 * (doc.ns || 0);
   const { X, Y } = fitter(doc.x.slice(0, n), doc.y.slice(0, n), W, H, 18);
   const P = (loc) => [X(doc.x[loc]), Y(doc.y[loc])];
 
@@ -44,11 +44,19 @@ export function drawMap(svg, doc, routes, open = false) {
     r.visits.forEach((c) => used.add(c));
   });
 
-  for (let c = 0; c < doc.nc; c++) {
+  // Customers are dots; the pickup of a request is a triangle pointing up, its delivery a triangle pointing down.
+  for (let c = 0; c < n - doc.nd; c++) {
     const p = P(doc.nd + c);
     const k = routes.findIndex((r) => r.visits.includes(c));
     const fill = k >= 0 ? COL[rank[k] % COL.length] : "var(--muted)";
-    body += `<circle cx="${n1(p[0])}" cy="${n1(p[1])}" r="${k >= 0 ? 3 : 2.4}" style="fill:${fill};stroke:var(--panel);stroke-width:.8"/>`;
+    const st = `style="fill:${fill};stroke:var(--panel);stroke-width:.8"`;
+    if (c < doc.nc) {
+      body += `<circle cx="${n1(p[0])}" cy="${n1(p[1])}" r="${k >= 0 ? 3 : 2.4}" ${st}/>`;
+    } else {
+      const up = (c - doc.nc) % 2 === 0, r = k >= 0 ? 3.6 : 3;
+      const pts = up ? [[p[0], p[1] - r], [p[0] - r, p[1] + r], [p[0] + r, p[1] + r]] : [[p[0], p[1] + r], [p[0] - r, p[1] - r], [p[0] + r, p[1] - r]];
+      body += `<polygon points="${pts.map((q) => n1(q[0]) + "," + n1(q[1])).join(" ")}" ${st}/>`;
+    }
   }
   for (let d = 0; d < doc.nd; d++) {
     const p = P(d);
@@ -57,9 +65,10 @@ export function drawMap(svg, doc, routes, open = false) {
   }
 
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const what = doc.ns ? `${doc.ns} requests (up triangle: pickup, down triangle: delivery)${doc.nc ? ` and ${doc.nc} customers` : ""}` : `${doc.nc} customers`;
   svg.setAttribute("aria-label", routes.length
-    ? `Map of ${doc.nc} customers with ${routes.length} routes`
-    : `Map of ${doc.nc} customers and ${doc.nd} depot${doc.nd > 1 ? "s" : ""}`);
+    ? `Map of ${what} with ${routes.length} routes`
+    : `Map of ${what} and ${doc.nd} depot${doc.nd > 1 ? "s" : ""}`);
   svg.innerHTML = body;
   return routes.map((_, k) => COL[rank[k] % COL.length]);
 }

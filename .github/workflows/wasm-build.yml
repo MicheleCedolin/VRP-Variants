@@ -135,6 +135,7 @@ jobs:
         run: |
           set -o pipefail
           node wasm/test/count.test.mjs app 2>&1 | tee build/count-test.log
+          node wasm/test/model.test.mjs app 2>&1 | tee -a build/count-test.log
           npm install --no-save --no-package-lock --prefix wasm/test puppeteer-core 2>&1 | tail -2
           google-chrome --version | tee build/chrome-version.txt
           CHROME_PATH="$(command -v google-chrome)" node wasm/test/ui-chrome.mjs app build/app-expected.json build/ui 2>&1 | tee build/ui-test.log
@@ -198,7 +199,7 @@ jobs:
             echo
             echo "- examples vs original files: $(head -1 build/examples-diff.log 2>/dev/null || echo n/a)"
             echo '```'
-            tail -n 20 build/parity-app.log 2>/dev/null || echo "(missing)"
+            tail -n 30 build/parity-app.log 2>/dev/null || echo "(missing)"
             echo '```'
             echo '```'
             cat build/count-test.log 2>/dev/null

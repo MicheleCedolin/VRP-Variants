@@ -1,5 +1,5 @@
 // Main thread: instance selection, controls, the solving worker, live results.
-import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, splitFleetCost, fleetFirstCost } from "./model.js";
+import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, splitFleetCost, fleetFirstCost, visitLabel } from "./model.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
 import { count } from "./count.js";
 
@@ -16,8 +16,9 @@ const state = {
 };
 
 // ---------- number formatting in the instance's own units ----------
-const one = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const scaled = (v, scale) => (v === null || v === undefined ? "–" : scale > 1 ? one(v / scale) : fmt(v));
+// One decimal for scales 10 (DIMACS), two for scale 1000 (the "exact" convention of pickup-and-delivery instances).
+const fixed = (v, digits) => v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const scaled = (v, scale) => (v === null || v === undefined ? "–" : scale > 1 ? fixed(v / scale, scale >= 1000 ? 2 : 1) : fmt(v));
 const sec = (v) => v.toFixed(v < 10 ? 2 : 1) + " s";
 // With "fewer vehicles first" the engine cost is vehicles x M + the original objective; show the objective.
 const shown = (cost, doc) => (cost === null || cost === undefined || !doc.fleetFirst ? cost : splitFleetCost(cost, doc)[1]);
@@ -58,6 +59,7 @@ function refresh() {
   const allowFleet = canFleetFirst(base);
   if (!allowFleet) $("fleetFirst").checked = false;
   $("fleetNote").hidden = allowFleet;
+  $("fleetNote").textContent = fleetFirstBlocker(base);
   const fleetFirst = $("fleetFirst").checked && allowFleet;
   $("chartNote").hidden = !fleetFirst;
   const doc = { ...base, open, fleetFirst, bks: open || fleetFirst ? null : base.bks };
@@ -71,7 +73,7 @@ function refresh() {
   const info = $("instInfo");
   info.hidden = false;
   info.replaceChildren(
-    el("div", {}, `${doc.nc} customers, ${doc.nd} depot${doc.nd > 1 ? "s" : ""}, ${doc.vehicleTypes.length} vehicle type${doc.vehicleTypes.length > 1 ? "s" : ""}`),
+    el("div", {}, `${doc.ns ? `${doc.ns} pickup-and-delivery requests${doc.nc ? `, ${doc.nc} customers` : ""}` : `${doc.nc} customers`}, ${doc.nd} depot${doc.nd > 1 ? "s" : ""}, ${doc.vehicleTypes.length} vehicle type${doc.vehicleTypes.length > 1 ? "s" : ""}`),
     el("div", { className: "chips" }, ...[doc.variant, ...features(doc)].filter(Boolean).map((t) => el("span", { className: "chip" }, t))),
     el("div", {}, doc.bks ? `Best known objective: ${scaled(doc.bks, doc.scale)}`
       : open ? "Best-known values of the closed problem do not apply to open routes."
@@ -127,7 +129,7 @@ async function initExamples() {
   const cards = state.examples.map((ex) => {
     const card = el("button", { type: "button", className: "card", role: "radio" },
       el("b", {}, ex.name),
-      el("span", {}, `${ex.variant} · ${ex.clients} customers${ex.depots > 1 ? ` · ${ex.depots} depots` : ""}${ex.vehicleTypes > 1 ? ` · ${ex.vehicleTypes} vehicle types` : ""}`));
+      el("span", {}, `${ex.variant} · ${ex.requests ? `${ex.requests} requests` : `${ex.clients} customers`}${ex.depots > 1 ? ` · ${ex.depots} depots` : ""}${ex.vehicleTypes > 1 ? ` · ${ex.vehicleTypes} vehicle types` : ""}`));
     card.setAttribute("aria-checked", "false");
     card.addEventListener("click", () => loadExample(ex, card, true));
     return card;
@@ -142,6 +144,7 @@ function useCsv() {
       capacity: Number($("csvCap").value),
       vehicles: Number($("csvVeh").value) || 0,
       rounding: $("csvRound").value,
+      backhaulFirst: $("csvBackhaul").checked,
       name: "Your table",
     });
     document.querySelectorAll(".card").forEach((c) => c.setAttribute("aria-checked", "false"));
@@ -228,7 +231,7 @@ function onProgress(msg, final = false) {
 
 function drawChartNow(elapsed) {
   const { doc } = state;
-  const f = (v) => (doc.scale > 1 ? (Number.isInteger(+v.toFixed(1)) ? fmt(v) : one(v)) : fmt(v));
+  const f = (v) => (doc.scale > 1 ? (Number.isInteger(+v.toFixed(1)) ? fmt(v) : fixed(v, 1)) : fmt(v));
   const pts = state.points.map((p) => ({ t: p.t, cost: shown(p.cost, doc) / doc.scale }));
   const limit = state.run ? state.run.timeLimit : elapsed;
   drawChart($("chart"), pts, doc.bks ? doc.bks / doc.scale : null, state.run && !state.run.maxIterations ? limit : Math.max(elapsed, 1), f);
@@ -242,10 +245,10 @@ function renderRoutes(res) {
   const colours = drawMap($("map"), doc, res.routes, doc.open);
 
   const multi = doc.vehicleTypes.length > 1;
-  const head = el("tr", {}, ...["Route", ...(multi ? ["Vehicle type"] : []), "Customers", "Load / capacity", "Distance", "Visits"].map((h) => el("th", { scope: "col" }, h)));
+  const head = el("tr", {}, ...["Route", ...(multi ? ["Vehicle type"] : []), doc.ns ? "Stops" : "Customers", "Load / capacity", "Distance", "Visits"].map((h) => el("th", { scope: "col" }, h)));
   const rows = res.routes.map((r, k) => {
     const st = routeStats(doc, r, matrices);
-    const visits = el("td", { className: "visits" }, r.visits.map((c) => c + 1).join(" → "));
+    const visits = el("td", { className: "visits" }, r.visits.map((c) => visitLabel(doc, c)).join(" → "));
     return el("tr", {},
       el("td", {}, el("span", { className: "sw", style: `background:${colours[k]}` }), String(k + 1)),
       ...(multi ? [el("td", {}, String(r.vehicleType + 1))] : []),
@@ -312,7 +315,7 @@ function download() {
   const { doc, result, run } = state;
   if (!result) return;
   const payload = {
-    instance: { id: doc.id, name: doc.name, variant: doc.variant, customers: doc.nc, depots: doc.nd, rounding: doc.rounding, scale: doc.scale,
+    instance: { id: doc.id, name: doc.name, variant: doc.variant, customers: doc.nc, ...(doc.ns ? { pickupAndDeliveryRequests: doc.ns } : {}), depots: doc.nd, rounding: doc.rounding, scale: doc.scale,
                 openRoutes: !!doc.open, fewerVehiclesFirst: !!doc.fleetFirst },
     fewerVehiclesFirstNote: doc.fleetFirst ? `Fewer vehicles first: every vehicle used was given an extra fixed cost of ${doc.fleetM} (solver units), larger than the cost of serving each customer on its own route, so the number of vehicles is minimised first and the distance second. 'objectiveWithVehicleCost' includes that extra cost; 'objective' does not.` : undefined,
     openRoutesNote: doc.open ? "Open routes: the distance and duration from every customer back to the depot are 0, so a route ends at its last customer." : undefined,
@@ -323,8 +326,8 @@ function download() {
     objective: shown(result.cost, doc), objectiveInUnits: result.cost !== null ? shown(result.cost, doc) / doc.scale : null,
     objectiveWithVehicleCost: doc.fleetFirst ? result.cost : undefined,
     distance: result.distance,
-    note: "Costs are integers in the instance's solver units; divide by 'scale' for the usual units. 'customers' are numbered 1..n in instance order.",
-    routes: result.routes.map((r) => ({ vehicleType: r.vehicleType + 1, customers: r.visits.map((c) => c + 1) })),
+    note: "Costs are integers in the instance's solver units; divide by 'scale' for the usual units. 'customers' are numbered 1..n in instance order; with pickup-and-delivery requests, P3 is the pickup and D3 the delivery of request 3.",
+    routes: result.routes.map((r) => ({ vehicleType: r.vehicleType + 1, customers: r.visits.map((c) => (c < doc.nc ? c + 1 : visitLabel(doc, c))) })),
   };
   count("download-variants");
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));

@@ -19,12 +19,13 @@
 <nav>
   <span class="brand fam-name"><svg class="fam-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 13 L5 9 L7 3.5 L11.5 6 Z M12 13 L19 10 L20 17 L14 19.5 Z"/><rect class="d" x="9.5" y="10.5" width="5" height="5"/></svg>VRP Variants</span>
   <a class="active" href="index.html">Solver</a>
+  <a href="learn.html">Learn</a>
   <a href="https://github.com/MicheleCedolin/VRP-Variants">GitHub</a>
 </nav>
 <main>
   <h1>Vehicle routing variants</h1>
   <p class="lead">Route a fleet under time windows, from several depots, or with vehicles of different size and cost. Pick an example or paste your own table, press Solve and watch the routes improve. Everything runs in your browser; nothing is uploaded.</p>
-  <p class="note" id="engineNote">Early version. The search is <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> 0.14.1 (iterated local search) compiled to WebAssembly. On the benchmark instances tested so far it returns exactly the same routes as the Python package for the same seed and iteration limit (the test results are in the repository). Capacitated, time-window, multi-depot, heterogeneous-fleet and open-route problems are supported (tick boxes under the instance, including “fewer vehicles first”); pickup-and-delivery variants are planned.</p>
+  <p class="note" id="engineNote">Early version. The search is <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> 0.14.1 (iterated local search) compiled to WebAssembly. On the benchmark instances tested so far it returns exactly the same routes as the Python package for the same seed and iteration limit (the test results are in the repository). Capacitated, time-window, multi-depot, heterogeneous-fleet, backhaul, pickup-and-delivery and open-route problems are supported (tick boxes under the instance, including “fewer vehicles first”).</p>
 
   <div class="app">
     <div class="controls">
@@ -38,7 +39,7 @@
           <div class="cards" id="exampleCards" role="radiogroup" aria-label="Examples"></div>
         </div>
         <div id="boxCsv" hidden>
-          <p class="small">A table with one row per location: <code>x, y, demand</code> and optionally <code>ready, due, service</code> (time window and service time). The <b>first row is the depot</b>. A header row with these names is recognised.</p>
+          <p class="small">A table with one row per location: <code>x, y, demand</code> and optionally <code>ready, due, service</code> (time window and service time) and <code>backhaul</code> (quantity the vehicle picks up at the customer). The <b>first row is the depot</b>. A header row with these names is recognised.</p>
           <label class="fld">File <input type="file" id="csvFile" accept=".csv,.txt,text/csv,text/plain"></label>
           <label class="fld">or paste <textarea id="csvText" rows="5" spellcheck="false" placeholder="x,y,demand&#10;0,0,0&#10;12,5,3&#10;7,18,2"></textarea></label>
           <div class="row">
@@ -51,11 +52,12 @@
               <option value="dimacs">Euclidean ×10, truncated (DIMACS)</option>
             </select>
           </label>
+          <label class="chk"><input type="checkbox" id="csvBackhaul" checked> Deliveries before pickups on a route (backhauls, only with a <code>backhaul</code> column)</label>
           <button type="button" id="csvUse">Use this table</button>
         </div>
         <label class="chk"><input type="checkbox" id="openRoutes"> Open routes: vehicles do not return to the depot (OVRP)</label>
         <label class="chk"><input type="checkbox" id="fleetFirst"> Fewer vehicles first: minimise the number of vehicles, then the distance</label>
-        <p class="note" id="fleetNote" hidden>Not offered for this instance: its vehicles have fixed costs, which already weigh the fleet size against the distance.</p>
+        <p class="note" id="fleetNote" hidden></p>
         <p class="loadmsg" id="loadMsg" role="alert" hidden></p>
         <div id="instInfo" class="info" hidden></div>
       </section>
@@ -103,7 +105,7 @@
 
   <p class="small refs" id="refs"></p>
 </main>
-<div class="fam-foot"><span class="fam-mono" aria-hidden="true">MC</span><span>Research software by <a href="https://michelecedolin.com/">Michele Cedolin</a></span><span class="fam-links"><a href="index.html">Solver</a><a href="https://github.com/MicheleCedolin/VRP-Variants">GitHub</a><a href="privacy.html">Privacy</a><a href="https://michelecedolin.com/">michelecedolin.com</a></span><span class="fam-contact">Search engine: <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> (MIT), Wouda, Lan and Kool (2024), <i>INFORMS Journal on Computing</i> 36(4), <a href="https://doi.org/10.1287/ijoc.2023.0055">doi:10.1287/ijoc.2023.0055</a>. Results here are results of VRP Variants, not of PyVRP.</span><span class="fam-privacy">Anonymous usage counts only (<a href="privacy.html">GoatCounter</a>): no cookies, no personal data, no IP addresses stored. Your instances and results never leave your device.</span></div>
+<div class="fam-foot"><span class="fam-mono" aria-hidden="true">MC</span><span>Research software by <a href="https://michelecedolin.com/">Michele Cedolin</a></span><span class="fam-links"><a href="index.html">Solver</a><a href="learn.html">Learn</a><a href="https://github.com/MicheleCedolin/VRP-Variants">GitHub</a><a href="privacy.html">Privacy</a><a href="https://michelecedolin.com/">michelecedolin.com</a></span><span class="fam-contact">Search engine: <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> (MIT), Wouda, Lan and Kool (2024), <i>INFORMS Journal on Computing</i> 36(4), <a href="https://doi.org/10.1287/ijoc.2023.0055">doi:10.1287/ijoc.2023.0055</a>. Results here are results of VRP Variants, not of PyVRP.</span><span class="fam-privacy">Anonymous usage counts only (<a href="privacy.html">GoatCounter</a>): no cookies, no personal data, no IP addresses stored. Your instances and results never leave your device.</span></div>
 <script type="module" src="assets/app.js"></script>
 </body>
 </html>

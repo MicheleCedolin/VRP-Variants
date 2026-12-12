@@ -37,6 +37,11 @@ const browser = await puppeteer.launch({
 });
 
 const report = { cases: [], problems: [], console: [] };
+// numbers as the page shows them: whole numbers, or one decimal for scale 10, two for scale 1000
+const wantFmt = (v, scale) => {
+  const d = scale >= 1000 ? 2 : 1;
+  return scale > 1 ? (v / scale).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : v.toLocaleString("en-US");
+};
 const fail = (msg) => { report.problems.push(msg); console.log("FAIL", msg); };
 const ok = (msg) => console.log("OK  ", msg);
 
@@ -86,9 +91,7 @@ try {
       status: await text("#status"),
     };
     const scale = ex.scale ?? 1;
-    const wantCost = scale > 1
-      ? (exp.cost / scale).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-      : exp.cost.toLocaleString("en-US");
+    const wantCost = wantFmt(exp.cost, scale);
     const problems = [];
     if (got.state !== "done") problems.push("state " + got.state);
     if (got.cost !== wantCost) problems.push(`objective ${got.cost} != ${wantCost}`);
@@ -122,9 +125,7 @@ try {
     await page.click("#solveBtn");
     await finish();
     const scale = ex.scale ?? 1;
-    const wantCost = scale > 1
-      ? (exp.cost / scale).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-      : exp.cost.toLocaleString("en-US");
+    const wantCost = wantFmt(exp.cost, scale);
     const rows = await page.$$eval("#routesTable tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent)));
     const custCol = ex.vehicleTypes > 1 ? 2 : 1;
     const pts = await page.$$eval("#map polyline", (p) => p.map((e) => e.getAttribute("points").trim().split(/\s+/).length));
@@ -182,9 +183,7 @@ try {
       await page.click("#solveBtn");
       await finish();
       const scale = ex.scale ?? 1;
-      const wantCost = scale > 1
-        ? (exp.distance / scale).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-        : exp.distance.toLocaleString("en-US");
+      const wantCost = wantFmt(exp.distance, scale);
       const got = { cost: await text("#fCost"), dist: await text("#fDist"), routes: await text("#fRoutes"), gap: await text("#fGap"),
                     state: await page.evaluate(() => document.body.dataset.state), chartNote: await page.$eval("#chartNote", (e) => !e.hidden) };
       const rows = await page.$$eval("#routesTable tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent)));
@@ -266,6 +265,23 @@ try {
   const priv = await page.evaluate(() => document.body.innerText);
   if (resp.status() !== 200 || !/GoatCounter/.test(priv) || !/no cookies/i.test(priv)) fail("privacy page missing or incomplete");
   else ok("privacy page served and mentions GoatCounter");
+
+  // ---- 5. Learn page: served, linked from the Solver, every in-page link has a target (the request listener above fails on any other host)
+  await page.goto(base + "index.html");
+  await page.click('nav a[href="learn.html"]');
+  await page.waitForSelector("main.learn h1");
+  const learn = await page.evaluate(() => ({
+    url: location.pathname,
+    h1: document.querySelector("h1").textContent,
+    heads: [...document.querySelectorAll("main h2")].map((h) => h.id),
+    missing: [...document.querySelectorAll('a[href^="#"]')].filter((a) => !document.getElementById(a.getAttribute("href").slice(1))).map((a) => a.href),
+    text: document.body.innerText,
+  }));
+  if (!/learn\.html$/.test(learn.url) || !/Learn/.test(learn.h1)) fail("Learn page not reached from the Solver: " + learn.url);
+  else if (!["variants", "search", "open", "check", "refs"].every((id) => learn.heads.includes(id))) fail("Learn page sections missing: " + learn.heads.join(","));
+  else if (learn.missing.length) fail("Learn page has broken in-page links: " + learn.missing.join(" "));
+  else if (!/Wouda, Lan, and Kool|Wouda, N\. A\., Lan, L\., and Kool/.test(learn.text)) fail("Learn page lacks the PyVRP reference");
+  else ok("Learn page reached from the Solver; sections and references present");
 } catch (e) {
   fail("test aborted: " + e.message);
   try { await (await browser.pages())[1]?.screenshot({ path: path.join(outDir, "ui-abort.png") }); } catch {}

@@ -40,7 +40,20 @@ EXAMPLES = [
      "Pessoa, A. et al. (2018). A generic exact solver for vehicle routing and related problems. "
      "Heterogeneous fleet instances built on the X set of Uchoa et al. (2017).",
      "10.1016/j.ejor.2018.05.001", None),
+    ("lc101", "{inst}/PDPTW/Li100/lc101.vrp", "exact", "PDPTW",
+     "Li and Lim lc101 (53 pickup-and-delivery requests, time windows)",
+     "Li, H. and Lim, A. (2003). A metaheuristic for the pickup and delivery problem with time windows. "
+     "International Journal on Artificial Intelligence Tools 12(2), 173-186. Instance as distributed with the "
+     "PyVRP benchmark instances; distances scaled by 1000.",
+     "", 828937),
+    ("X-n101-50-k13", "{tests}/X-n101-50-k13.vrp", "round", "VRPB",
+     "X-n101-50-k13 (100 customers, backhauls)",
+     "Queiroga, E. et al. (2020). On the exact solution of vehicle routing problems with backhauls. "
+     "European Journal of Operational Research 287(1), 76-89. Built on the X set of Uchoa et al. (2017).",
+     "10.1016/j.ejor.2020.04.047", None),
 ]
+
+MAX_VALUE = 1 << 44  # pyvrp.constants.MAX_VALUE, the distance PyVRP puts on the edges that break the VRPB order
 
 
 def num(v):
@@ -56,40 +69,62 @@ def formula(x, y, rounding):
         return np.round(d)
     if rounding == "dimacs":
         return np.trunc(10 * d)
+    if rounding == "exact":
+        return np.round(1000 * d)
     raise ValueError(rounding)
 
 
 def convert(spec, roots):
     ex_id, path, rounding, variant, name, ref, doi, bks = spec
     data = pyvrp.read(path.format(**roots), round_func=rounding)
-    assert data.num_profiles == 1 and not data.num_groups and not data.num_shipments
-    nd, nc, dims = data.num_depots, data.num_clients, data.num_load_dimensions
+    assert data.num_profiles == 1 and not data.num_groups
+    nd, nc, ns, dims = data.num_depots, data.num_clients, data.num_shipments, data.num_load_dimensions
+    nl = nd + nc + 2 * ns
+
+    # Locations in the engine's order: depots, clients, then the pickup and the delivery of each request in turn
+    # (a route visit v is at location nd + v; see app/assets/model.js and wasm/src/pyvrp_engine.h).
+    ships = data.shipments()
+    order = [d.location for d in data.depots()] + [c.location for c in data.clients()]
+    for sh in ships:
+        order += [sh.pickup.location, sh.delivery.location]
+    assert sorted(order) == list(range(nl))
 
     # PyVRP stores rounded coordinates; the distances were computed from the raw ones.
-    raw = np.asarray(vrplib.read_instance(path.format(**roots))["node_coord"], dtype=float)
+    raw = np.asarray(vrplib.read_instance(path.format(**roots))["node_coord"], dtype=float)[order]
     x, y = raw[:, 0].copy(), raw[:, 1].copy()
-    assert len(x) == nd + nc
-    dist = np.asarray(data.distance_matrix(0))
-    dur = np.asarray(data.duration_matrix(0))
+    assert len(x) == nl
+    dist = np.asarray(data.distance_matrix(0))[np.ix_(order, order)]
+    dur = np.asarray(data.duration_matrix(0))[np.ix_(order, order)]
 
     f = formula(x, y, rounding)
+    backhaul_rule = variant == "VRPB"
+    if backhaul_rule:
+        # VRPB: linehaul (delivery > 0) before backhaul (pickup > 0), stated in the matrices as PyVRP's reader does
+        # and as app/assets/model.js (applyBackhaulRule) does.
+        pick = np.array([int(c.pickup[0]) > 0 for c in data.clients()])
+        line = np.array([int(c.delivery[0]) > 0 for c in data.clients()])
+        f[:nd, nd:][:, pick] = MAX_VALUE
+        f[nd:, nd:][np.ix_(pick, line)] = MAX_VALUE
     if np.array_equal(f, dist) and np.array_equal(f, dur):
-        matrices = {"formula": "euclid", "round": rounding}
+        matrices = {"formula": "euclid", "round": rounding, **({"backhaul": True} if backhaul_rule else {})}
     else:
         matrices = {"dist": dist.reshape(-1).tolist(), "dur": dur.reshape(-1).tolist()}
         # keep the map faithful: use the coordinates PyVRP stored
-        x = np.array([loc.x for loc in data.locations()], dtype=float)
-        y = np.array([loc.y for loc in data.locations()], dtype=float)
+        x = np.array([data.locations()[k].x for k in order], dtype=float)
+        y = np.array([data.locations()[k].y for k in order], dtype=float)
 
     doc = {
         "id": ex_id, "name": name, "variant": variant, "reference": ref, "doi": doi,
-        "scale": 10 if rounding == "dimacs" else 1, "rounding": rounding, "bks": bks,
-        "nd": nd, "nc": nc, "dims": dims,
+        "scale": {"dimacs": 10, "exact": 1000}.get(rounding, 1), "rounding": rounding, "bks": bks,
+        "nd": nd, "nc": nc, "dims": dims, **({"ns": ns} if ns else {}),
         "x": x.tolist(), "y": y.tolist(),
         "depot": [[num(d.tw_early), num(d.tw_late), num(d.service_duration)] for d in data.depots()],
         "client": [[num(c.service_duration), num(c.tw_early), num(c.tw_late)] for c in data.clients()],
         "delivery": [[int(v) for v in c.delivery] for c in data.clients()],
         "pickup": [[int(v) for v in c.pickup] for c in data.clients()],
+        **({"shipments": [[num(sh.pickup.tw_early), num(sh.pickup.tw_late), num(sh.pickup.service_duration),
+                           num(sh.delivery.tw_early), num(sh.delivery.tw_late), num(sh.delivery.service_duration),
+                           *[int(a) for a in sh.amount]] for sh in ships]} if ns else {}),
         "vehicleTypes": [[num(v.num_available), v.start_depot, v.end_depot, num(v.fixed_cost),
                           num(v.tw_early), num(v.tw_late), num(v.shift_duration), num(v.max_distance),
                           num(v.unit_distance_cost), num(v.unit_duration_cost)]
@@ -115,7 +150,7 @@ def main():
         with open(os.path.join(args.out, doc["id"] + ".json"), "w") as fh:
             json.dump(doc, fh, separators=(",", ":"))
         index.append({k: doc[k] for k in ("id", "name", "variant", "reference", "doi", "scale", "bks")}
-                     | {"clients": doc["nc"], "depots": doc["nd"], "vehicleTypes": len(doc["vehicleTypes"]),
+                     | ({"requests": doc["ns"]} if doc.get("ns") else {}) | {"clients": doc["nc"], "depots": doc["nd"], "vehicleTypes": len(doc["vehicleTypes"]),
                         "file": doc["id"] + ".json", "bytes": os.path.getsize(os.path.join(args.out, doc["id"] + ".json")),
                         "matrices": "formula" if "formula" in doc["matrices"] else "explicit"})
         print(index[-1]["id"], index[-1]["matrices"], index[-1]["bytes"], "bytes")
