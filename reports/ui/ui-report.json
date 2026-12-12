@@ -2,7 +2,7 @@
  "cases": [
   {
    "id": "X-n101-k25",
-   "seconds": 0.66,
+   "seconds": 0.98,
    "state": "done",
    "cost": "28,083",
    "routes": "27",
@@ -10,12 +10,12 @@
    "gap": "1.78 %",
    "tableRows": 27,
    "polylines": 27,
-   "status": "Done after 0.61 s, 1,000 iterations. Best objective 28,083 with 27 routes.",
+   "status": "Done after 0.92 s, 1,000 iterations. Best objective 28,083 with 27 routes.",
    "problems": []
   },
   {
    "id": "RC208",
-   "seconds": 0.71,
+   "seconds": 1.07,
    "state": "done",
    "cost": "777.9",
    "routes": "4",
@@ -23,12 +23,12 @@
    "gap": "0.23 %",
    "tableRows": 4,
    "polylines": 4,
-   "status": "Done after 0.68 s, 1,000 iterations. Best objective 777.9 with 4 routes.",
+   "status": "Done after 1.04 s, 1,000 iterations. Best objective 777.9 with 4 routes.",
    "problems": []
   },
   {
    "id": "PR11A",
-   "seconds": 1.26,
+   "seconds": 1.92,
    "state": "done",
    "cost": "7,385.6",
    "routes": "34",
@@ -36,12 +36,12 @@
    "gap": "–",
    "tableRows": 34,
    "polylines": 34,
-   "status": "Done after 1.17 s, 1,000 iterations. Best objective 7,385.6 with 34 routes.",
+   "status": "Done after 1.77 s, 1,000 iterations. Best objective 7,385.6 with 34 routes.",
    "problems": []
   },
   {
    "id": "X101-FSMFD",
-   "seconds": 0.73,
+   "seconds": 1.12,
    "state": "done",
    "cost": "3,694,996",
    "routes": "25",
@@ -49,7 +49,7 @@
    "gap": "–",
    "tableRows": 25,
    "polylines": 25,
-   "status": "Done after 0.69 s, 1,000 iterations. Best objective 3,694,996 with 25 routes.",
+   "status": "Done after 1.10 s, 1,000 iterations. Best objective 3,694,996 with 25 routes.",
    "problems": []
   },
   {
@@ -85,14 +85,82 @@
    "problems": []
   },
   {
+   "id": "X-n101-k25 [fleet]",
+   "cost": "28,182",
+   "dist": "28,182",
+   "routes": "26",
+   "gap": "–",
+   "state": "done",
+   "chartNote": true,
+   "problems": []
+  },
+  {
+   "id": "RC208 [fleet]",
+   "cost": "855.8",
+   "dist": "855.8",
+   "routes": "3",
+   "gap": "–",
+   "state": "done",
+   "chartNote": true,
+   "problems": []
+  },
+  {
+   "id": "PR11A [fleet]",
+   "cost": "7,512.4",
+   "dist": "7,512.4",
+   "routes": "34",
+   "gap": "–",
+   "state": "done",
+   "chartNote": true,
+   "problems": []
+  },
+  {
+   "id": "X101-FSMFD [fleet]",
+   "problems": []
+  },
+  {
+   "id": "X-n101-k25 [open+fleet]",
+   "cost": "15,875",
+   "dist": "15,875",
+   "routes": "26",
+   "gap": "–",
+   "state": "done",
+   "chartNote": true,
+   "problems": []
+  },
+  {
+   "id": "RC208 [open+fleet]",
+   "cost": "789.6",
+   "dist": "789.6",
+   "routes": "3",
+   "gap": "–",
+   "state": "done",
+   "chartNote": true,
+   "problems": []
+  },
+  {
+   "id": "PR11A [open+fleet]",
+   "cost": "5,456.8",
+   "dist": "5,456.8",
+   "routes": "32",
+   "gap": "–",
+   "state": "done",
+   "chartNote": true,
+   "problems": []
+  },
+  {
+   "id": "X101-FSMFD [open+fleet]",
+   "problems": []
+  },
+  {
    "id": "csv-table",
    "routes": 5,
    "problems": []
   },
   {
    "id": "stop",
-   "status": "Stopped after 0.10 s, 117 iterations. Best objective 28,692 with 27 routes.",
-   "seconds": 0.08
+   "status": "Stopped after 0.10 s, 90 iterations. Best objective 28,935 with 26 routes.",
+   "seconds": 0.09
   }
  ],
  "problems": [],
