@@ -2,7 +2,7 @@
  "cases": [
   {
    "id": "X-n101-k25",
-   "seconds": 0.98,
+   "seconds": 0.72,
    "state": "done",
    "cost": "28,083",
    "routes": "27",
@@ -10,12 +10,12 @@
    "gap": "1.78 %",
    "tableRows": 27,
    "polylines": 27,
-   "status": "Done after 0.92 s, 1,000 iterations. Best objective 28,083 with 27 routes.",
+   "status": "Done after 0.68 s, 1,000 iterations. Best objective 28,083 with 27 routes.",
    "problems": []
   },
   {
    "id": "RC208",
-   "seconds": 1.07,
+   "seconds": 0.7,
    "state": "done",
    "cost": "777.9",
    "routes": "4",
@@ -23,12 +23,12 @@
    "gap": "0.23 %",
    "tableRows": 4,
    "polylines": 4,
-   "status": "Done after 1.04 s, 1,000 iterations. Best objective 777.9 with 4 routes.",
+   "status": "Done after 0.68 s, 1,000 iterations. Best objective 777.9 with 4 routes.",
    "problems": []
   },
   {
    "id": "PR11A",
-   "seconds": 1.92,
+   "seconds": 1.27,
    "state": "done",
    "cost": "7,385.6",
    "routes": "34",
@@ -36,12 +36,12 @@
    "gap": "–",
    "tableRows": 34,
    "polylines": 34,
-   "status": "Done after 1.77 s, 1,000 iterations. Best objective 7,385.6 with 34 routes.",
+   "status": "Done after 1.18 s, 1,000 iterations. Best objective 7,385.6 with 34 routes.",
    "problems": []
   },
   {
    "id": "X101-FSMFD",
-   "seconds": 1.12,
+   "seconds": 0.72,
    "state": "done",
    "cost": "3,694,996",
    "routes": "25",
@@ -49,7 +49,33 @@
    "gap": "–",
    "tableRows": 25,
    "polylines": 25,
-   "status": "Done after 1.10 s, 1,000 iterations. Best objective 3,694,996 with 25 routes.",
+   "status": "Done after 0.70 s, 1,000 iterations. Best objective 3,694,996 with 25 routes.",
+   "problems": []
+  },
+  {
+   "id": "lc101",
+   "seconds": 0.79,
+   "state": "done",
+   "cost": "828.94",
+   "routes": "10",
+   "iters": "1,000",
+   "gap": "0.00 %",
+   "tableRows": 10,
+   "polylines": 10,
+   "status": "Done after 0.77 s, 1,000 iterations. Best objective 828.94 with 10 routes.",
+   "problems": []
+  },
+  {
+   "id": "X-n101-50-k13",
+   "seconds": 1.14,
+   "state": "done",
+   "cost": "19,117",
+   "routes": "14",
+   "iters": "1,000",
+   "gap": "–",
+   "tableRows": 14,
+   "polylines": 14,
+   "status": "Done after 1.12 s, 1,000 iterations. Best objective 19,117 with 14 routes.",
    "problems": []
   },
   {
@@ -80,6 +106,22 @@
    "id": "X101-FSMFD [open]",
    "cost": "2,555,879",
    "routes": "27",
+   "gap": "–",
+   "state": "done",
+   "problems": []
+  },
+  {
+   "id": "lc101 [open]",
+   "cost": "556.19",
+   "routes": "10",
+   "gap": "–",
+   "state": "done",
+   "problems": []
+  },
+  {
+   "id": "X-n101-50-k13 [open]",
+   "cost": "12,610",
+   "routes": "18",
    "gap": "–",
    "state": "done",
    "problems": []
@@ -119,6 +161,24 @@
    "problems": []
   },
   {
+   "id": "lc101 [fleet]",
+   "cost": "828.94",
+   "dist": "828.94",
+   "routes": "10",
+   "gap": "0.00 %",
+   "state": "done",
+   "chartNote": false,
+   "problems": [
+    "tag missing",
+    "gap shown: 0.00 %",
+    "chart note missing"
+   ]
+  },
+  {
+   "id": "X-n101-50-k13 [fleet]",
+   "problems": []
+  },
+  {
    "id": "X-n101-k25 [open+fleet]",
    "cost": "15,875",
    "dist": "15,875",
@@ -153,16 +213,37 @@
    "problems": []
   },
   {
+   "id": "lc101 [open+fleet]",
+   "cost": "556.19",
+   "dist": "556.19",
+   "routes": "10",
+   "gap": "–",
+   "state": "done",
+   "chartNote": false,
+   "problems": [
+    "tag missing",
+    "chart note missing"
+   ]
+  },
+  {
+   "id": "X-n101-50-k13 [open+fleet]",
+   "problems": []
+  },
+  {
    "id": "csv-table",
    "routes": 5,
    "problems": []
   },
   {
    "id": "stop",
-   "status": "Stopped after 0.10 s, 90 iterations. Best objective 28,935 with 26 routes.",
-   "seconds": 0.09
+   "status": "Stopped after 0.10 s, 140 iterations. Best objective 28,935 with 26 routes.",
+   "seconds": 0.08
   }
  ],
- "problems": [],
+ "problems": [
+  "lc101 [fleet]: tag missing; gap shown: 0.00 %; chart note missing",
+  "lc101 [open+fleet]: tag missing; chart note missing",
+  "test aborted: Waiting failed: 60000ms exceeded"
+ ],
  "console": []
 }
