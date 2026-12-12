@@ -5,6 +5,8 @@ name: wasm-build
 # Milestone 1: does the C++ port of the PyVRP solver loop (wasm/src/pyvrp_engine.cpp) reproduce Python
 # PyVRP 0.14.1 at the same seed (native, full per-iteration trace), and does the WebAssembly build
 # reproduce the native engine?
+# Milestone 2 / step 1: how fast is the WebAssembly engine compared with native, in Node (V8) and in
+# headless Chrome, for the same seed and iteration count?
 # The report is pushed to the `ci-reports` branch.
 
 on:
@@ -91,6 +93,28 @@ jobs:
             build/native/native_solve build/wasm/vrp_engine.mjs 1000 \
             $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp $D/SmallVRPSPD.vrp 2>&1 | tee build/parity-wasm.log
 
+      - name: Speed, native vs WASM in Node and Chrome
+        run: |
+          set -o pipefail
+          git clone --depth 1 https://github.com/PyVRP/Instances.git instances-src
+          B=build/bench-site
+          .venv/bin/python -I scripts/bench_prepare.py --out $B --repeats 3 \
+            PR11A:pyvrp-src/tests/data/PR11A.vrp:dimacs:3000 \
+            X-n401-k29:instances-src/CVRP/X-n401-k29.vrp:round:2000 \
+            R1_10_1:instances-src/VRPTW/R1_10_1.vrp:dimacs:1000 \
+            X-n1001-k43:instances-src/CVRP/X-n1001-k43.vrp:round:1000
+          cp build/wasm/vrp_engine.mjs build/wasm/vrp_engine.wasm wasm/test/bench-lib.mjs wasm/test/bench.html $B/
+          # Node (V8) with the emsdk Node, as for the parity test
+          ( source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
+            node wasm/test/bench.mjs $B/vrp_engine.mjs $B/cases.json build/bench-node.json ) 2>&1 | tee build/bench-node.log || true
+          # Headless Chrome (preinstalled on the runner) driven by puppeteer-core, system Node
+          npm install --no-save --no-package-lock --prefix wasm/test puppeteer-core 2>&1 | tail -2 || true
+          google-chrome --version | tee build/chrome-version.txt
+          CHROME_PATH="$(command -v google-chrome)" node wasm/test/bench-chrome.mjs $B build/bench-chrome.json 2>&1 | tee build/bench-chrome.log || true
+          .venv/bin/python -I scripts/bench_table.py --site $B --native build/native/native_solve \
+            --node build/bench-node.json --chrome build/bench-chrome.json \
+            --out-md build/bench.md --out-json build/bench-table.json 2>&1 | tee build/bench-table.log
+
       - name: Write report
         if: always()
         run: |
@@ -112,7 +136,10 @@ jobs:
             echo '```'
             grep -h "error:" build/wasm.log 2>/dev/null | sed 's#.*/pyvrp-src/##' | sort | uniq -c | sort -rn | head -40 || true
             echo '```'
-            for f in native.log wasm.log smoke-test.log parity-native.log parity-wasm.log; do
+            echo
+            echo "## speed: native vs WASM (same seed and iterations; median of 3 runs, first run in brackets)"
+            cat build/bench.md 2>/dev/null || echo "(missing)"
+            for f in native.log wasm.log smoke-test.log parity-native.log parity-wasm.log bench-node.log bench-chrome.log; do
               echo
               echo "## $f (last 40 lines)"
               echo '```'

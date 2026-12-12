@@ -107,11 +107,12 @@ int main(int argc, char **argv)
     }
 
     std::printf("{\"feasible\":%d,\"cost\":%lld,\"distance\":%lld,"
-                "\"iterations\":%lld,\"routes\":[",
+                "\"iterations\":%lld,\"runtime\":%.6f,\"routes\":[",
                 pv_result_feasible(res),
                 static_cast<long long>(pv_result_cost(res)),
                 static_cast<long long>(pv_result_distance(res)),
-                static_cast<long long>(pv_result_iterations(res)));
+                static_cast<long long>(pv_result_iterations(res)),
+                pv_result_runtime(res));
 
     for (int32_t r = 0; r != pv_result_num_routes(res); ++r)
     {

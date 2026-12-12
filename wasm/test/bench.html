@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>vrp-variants bench</title>
+<script type="module">
+  import createVrpEngine from "./vrp_engine.mjs";
+  import { runCases } from "./bench-lib.mjs";
+  try {
+    const cases = await (await fetch("cases.json")).json();
+    const M = await createVrpEngine();
+    const results = await runCases(M, cases, async (f) => (await fetch(f)).text());
+    window.__bench = { env: navigator.userAgent, results };
+  } catch (e) {
+    window.__benchError = String(e && e.stack || e);
+  }
+</script>
