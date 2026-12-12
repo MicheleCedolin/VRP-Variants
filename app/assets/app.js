@@ -15,7 +15,8 @@ const state = {
 };
 
 // ---------- number formatting in the instance's own units ----------
-const scaled = (v, scale) => (v === null || v === undefined ? "–" : scale > 1 ? (v / scale).toFixed(1) : fmt(v));
+const one = (v) => v.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const scaled = (v, scale) => (v === null || v === undefined ? "–" : scale > 1 ? one(v / scale) : fmt(v));
 const sec = (v) => v.toFixed(v < 10 ? 2 : 1) + " s";
 
 function setStatus(text, error = false) {
@@ -201,7 +202,7 @@ function onProgress(msg, final = false) {
 
 function drawChartNow(elapsed) {
   const { doc } = state;
-  const f = (v) => (doc.scale > 1 ? v.toFixed(1) : fmt(v));
+  const f = (v) => (doc.scale > 1 ? (Number.isInteger(+v.toFixed(1)) ? fmt(v) : one(v)) : fmt(v));
   const pts = state.points.map((p) => ({ t: p.t, cost: p.cost / doc.scale }));
   const limit = state.run ? state.run.timeLimit : elapsed;
   drawChart($("chart"), pts, doc.bks ? doc.bks / doc.scale : null, state.run && !state.run.maxIterations ? limit : Math.max(elapsed, 1), f);

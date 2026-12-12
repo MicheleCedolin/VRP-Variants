@@ -77,7 +77,7 @@ function niceTicks(lo, hi, count) {
 
 // points: [{t, cost}] with strictly improving costs; bks: best-known value or null; tMax: x extent in seconds
 export function drawChart(svg, points, bks, tMax, f = fmt) {
-  const W = 640, H = 230, L = 70, R = 16, T = 14, B = 34;
+  const W = 640, H = 240, L = 70, R = 16, T = 14, B = 44;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   if (!points.length) {
     svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" style="fill:var(--muted);font-size:13px">The best cost over time appears here once a feasible solution is found.</text>`;
@@ -96,9 +96,9 @@ export function drawChart(svg, points, bks, tMax, f = fmt) {
   let g = "";
   for (const v of ticks) g += `<line x1="${L}" x2="${W - R}" y1="${n1(Y(v))}" y2="${n1(Y(v))}" style="stroke:var(--line)"/><text x="${L - 6}" y="${n1(Y(v) + 4)}" text-anchor="end" style="font-size:11px;fill:var(--muted)">${f(v)}</text>`;
   const xt = niceTicks(0, xMax, 5).filter((v) => v >= 0 && v <= xMax);
-  for (const v of xt) g += `<text x="${n1(X(v))}" y="${H - 14}" text-anchor="middle" style="font-size:11px;fill:var(--muted)">${+v.toFixed(2)}</text>`;
-  g += `<text x="${(L + W - R) / 2}" y="${H - 1}" text-anchor="middle" style="font-size:11px;fill:var(--muted)">seconds</text>`;
-  if (bks) g += `<line x1="${L}" x2="${W - R}" y1="${n1(Y(bks))}" y2="${n1(Y(bks))}" style="stroke:var(--accent);stroke-dasharray:5 4"/><text x="${W - R}" y="${n1(Y(bks) - 4)}" text-anchor="end" style="font-size:11px;fill:var(--accent)">best known ${f(bks)}</text>`;
+  for (const v of xt) g += `<text x="${n1(X(v))}" y="${H - 26}" text-anchor="middle" style="font-size:11px;fill:var(--muted)">${+v.toFixed(2)}</text>`;
+  g += `<text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle" style="font-size:11px;fill:var(--muted)">seconds</text>`;
+  if (bks) g += `<line x1="${L}" x2="${W - R}" y1="${n1(Y(bks))}" y2="${n1(Y(bks))}" style="stroke:var(--accent);stroke-dasharray:5 4"/><text x="${L + 6}" y="${n1(Y(bks) + 14)}" text-anchor="start" style="font-size:11px;fill:var(--accent)">best known ${f(bks)}</text>`;
 
   let d = "";
   points.forEach((p, i) => {

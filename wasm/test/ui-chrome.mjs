@@ -85,7 +85,9 @@ try {
       status: await text("#status"),
     };
     const scale = ex.scale ?? 1;
-    const wantCost = scale > 1 ? (exp.cost / scale).toFixed(1) : exp.cost.toLocaleString("en-US");
+    const wantCost = scale > 1
+      ? (exp.cost / scale).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+      : exp.cost.toLocaleString("en-US");
     const problems = [];
     if (got.state !== "done") problems.push("state " + got.state);
     if (got.cost !== wantCost) problems.push(`objective ${got.cost} != ${wantCost}`);
