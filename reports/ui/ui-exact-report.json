@@ -1,0 +1,146 @@
+{
+ "cases": [
+  {
+   "id": "X-n101-k25 [not offered]",
+   "problems": [],
+   "summary": "the card explains why the exact model is not available"
+  },
+  {
+   "id": "PR11A [not offered]",
+   "problems": [],
+   "summary": "the card explains why the exact model is not available"
+  },
+  {
+   "id": "X101-FSMFD [not offered]",
+   "problems": [],
+   "summary": "the card explains why the exact model is not available"
+  },
+  {
+   "id": "lc101 [not offered]",
+   "problems": [],
+   "summary": "the card explains why the exact model is not available"
+  },
+  {
+   "id": "C101-25 [exact]",
+   "problems": [],
+   "status": "Optimal",
+   "cost": "191.3",
+   "lb": "191.3",
+   "gap": "0 %",
+   "rows": 3,
+   "lines": 3,
+   "summary": "optimum 191.3 with 3 vehicles in the page, published 191.3; PyVRP found 191.3; the optimum is 191.3. PyVRP's solution is optimal.",
+   "compare": "PyVRP found 191.3; the optimum is 191.3. PyVRP's solution is optimal.",
+   "line": "Optimal objective 191.3, proven in 0.09 s.",
+   "seg": true,
+   "buttons": [
+    false,
+    false
+   ],
+   "heuristic": {
+    "cost": "191.3",
+    "routes": "3",
+    "gap": "0.00 %"
+   }
+  },
+  {
+   "id": "C101-25 [model file]",
+   "problems": [],
+   "bytes": 48656,
+   "summary": "48656 bytes, file C101-25-model.lp"
+  },
+  {
+   "id": "R101-25 [exact]",
+   "problems": [],
+   "status": "Optimal",
+   "cost": "617.1",
+   "lb": "617.1",
+   "gap": "0 %",
+   "rows": 8,
+   "lines": 8,
+   "summary": "optimum 617.1 with 8 vehicles in the page, published 617.1; PyVRP found 617.1; the optimum is 617.1. PyVRP's solution is optimal.",
+   "compare": "PyVRP found 617.1; the optimum is 617.1. PyVRP's solution is optimal.",
+   "line": "Optimal objective 617.1, proven in 0.02 s.",
+   "seg": true,
+   "buttons": [
+    false,
+    false
+   ],
+   "heuristic": {
+    "cost": "617.1",
+    "routes": "8",
+    "gap": "0.00 %"
+   }
+  },
+  {
+   "id": "RC101-25 [exact]",
+   "problems": [],
+   "status": "Optimal",
+   "cost": "461.1",
+   "lb": "461.1",
+   "gap": "0 %",
+   "rows": 4,
+   "lines": 4,
+   "summary": "optimum 461.1 with 4 vehicles in the page, published 461.1; PyVRP found 461.1; the optimum is 461.1. PyVRP's solution is optimal.",
+   "compare": "PyVRP found 461.1; the optimum is 461.1. PyVRP's solution is optimal.",
+   "line": "Optimal objective 461.1, proven in 1.61 s.",
+   "seg": true,
+   "buttons": [
+    false,
+    false
+   ],
+   "heuristic": {
+    "cost": "461.1",
+    "routes": "4",
+    "gap": "0.00 %"
+   }
+  },
+  {
+   "id": "lc101-25 [exact]",
+   "problems": [],
+   "status": "Optimal",
+   "cost": "360.24",
+   "rows": 5,
+   "stops": [
+    12,
+    8,
+    12,
+    10,
+    8
+   ],
+   "summary": "optimum 360.24 in 5 routes (50 stops)"
+  },
+  {
+   "id": "RC208-10 [time limit]",
+   "problems": [],
+   "status": "Time limit",
+   "cost": "137.5",
+   "lb": "110.3",
+   "gap": "19.78 %",
+   "nodes": "5,260",
+   "line": "Time limit reached. Best objective 137.5, lower bound 110.3, gap 19.78 %.",
+   "compare": "PyVRP found 137.5. The lower bound is 110.3, so PyVRP is at most 24.66 % above the optimum.",
+   "summary": "Time limit: objective 137.5, lower bound 110.3, gap 19.78 %"
+  },
+  {
+   "id": "RC208-10 [stop]",
+   "problems": [],
+   "status": "Stopped",
+   "line": "Stopped. Best objective 137.5, lower bound 108.1.",
+   "solve": false,
+   "exact": false,
+   "seconds": 0.01,
+   "summary": "Stopped. Best objective 137.5, lower bound 108.1. (0.01 s)"
+  },
+  {
+   "id": "csv table [exact]",
+   "problems": [],
+   "status": "Optimal",
+   "cost": "217",
+   "rows": 3,
+   "summary": "Optimal, objective 217, 3 routes"
+  }
+ ],
+ "problems": [],
+ "console": []
+}
