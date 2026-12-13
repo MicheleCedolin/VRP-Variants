@@ -2,7 +2,7 @@
  "cases": [
   {
    "id": "X-n101-k25",
-   "seconds": 0.83,
+   "seconds": 0.94,
    "state": "done",
    "cost": "28,083",
    "routes": "27",
@@ -10,12 +10,12 @@
    "gap": "1.78 %",
    "tableRows": 27,
    "polylines": 27,
-   "status": "Done after 0.74 s, 1,000 iterations. Best objective 28,083 with 27 routes.",
+   "status": "Done after 0.87 s, 1,000 iterations. Best objective 28,083 with 27 routes.",
    "problems": []
   },
   {
    "id": "RC208",
-   "seconds": 0.84,
+   "seconds": 0.87,
    "state": "done",
    "cost": "777.9",
    "routes": "4",
@@ -23,12 +23,12 @@
    "gap": "0.23 %",
    "tableRows": 4,
    "polylines": 4,
-   "status": "Done after 0.81 s, 1,000 iterations. Best objective 777.9 with 4 routes.",
+   "status": "Done after 0.84 s, 1,000 iterations. Best objective 777.9 with 4 routes.",
    "problems": []
   },
   {
    "id": "PR11A",
-   "seconds": 1.62,
+   "seconds": 1.67,
    "state": "done",
    "cost": "7,385.6",
    "routes": "34",
@@ -36,7 +36,7 @@
    "gap": "–",
    "tableRows": 34,
    "polylines": 34,
-   "status": "Done after 1.50 s, 1,000 iterations. Best objective 7,385.6 with 34 routes.",
+   "status": "Done after 1.54 s, 1,000 iterations. Best objective 7,385.6 with 34 routes.",
    "problems": []
   },
   {
@@ -49,12 +49,12 @@
    "gap": "–",
    "tableRows": 25,
    "polylines": 25,
-   "status": "Done after 0.82 s, 1,000 iterations. Best objective 3,694,996 with 25 routes.",
+   "status": "Done after 0.83 s, 1,000 iterations. Best objective 3,694,996 with 25 routes.",
    "problems": []
   },
   {
    "id": "lc101",
-   "seconds": 0.96,
+   "seconds": 0.94,
    "state": "done",
    "cost": "828.94",
    "routes": "10",
@@ -62,7 +62,7 @@
    "gap": "0.00 %",
    "tableRows": 10,
    "polylines": 10,
-   "status": "Done after 0.92 s, 1,000 iterations. Best objective 828.94 with 10 routes.",
+   "status": "Done after 0.91 s, 1,000 iterations. Best objective 828.94 with 10 routes.",
    "problems": []
   },
   {
@@ -75,12 +75,12 @@
    "gap": "–",
    "tableRows": 14,
    "polylines": 14,
-   "status": "Done after 1.31 s, 1,000 iterations. Best objective 19,117 with 14 routes.",
+   "status": "Done after 1.32 s, 1,000 iterations. Best objective 19,117 with 14 routes.",
    "problems": []
   },
   {
    "id": "X-n101-k25-SPD",
-   "seconds": 0.78,
+   "seconds": 0.76,
    "state": "done",
    "cost": "29,704",
    "routes": "29",
@@ -88,7 +88,20 @@
    "gap": "–",
    "tableRows": 29,
    "polylines": 29,
-   "status": "Done after 0.74 s, 1,000 iterations. Best objective 29,704 with 29 routes.",
+   "status": "Done after 0.73 s, 1,000 iterations. Best objective 29,704 with 29 routes.",
+   "problems": []
+  },
+  {
+   "id": "C1_10_1",
+   "seconds": 1.48,
+   "state": "done",
+   "cost": "38,526.4",
+   "routes": "80",
+   "iters": "1,000",
+   "gap": "57.00 %",
+   "tableRows": 80,
+   "polylines": 80,
+   "status": "Done after 1.03 s, 1,000 iterations. Best objective 38,526.4 with 80 routes, 755 of 1,000 customers visited.",
    "problems": []
   },
   {
@@ -143,6 +156,14 @@
    "id": "X-n101-k25-SPD [open]",
    "cost": "16,134",
    "routes": "30",
+   "gap": "–",
+   "state": "done",
+   "problems": []
+  },
+  {
+   "id": "C1_10_1 [open]",
+   "cost": "22,455.5",
+   "routes": "76",
    "gap": "–",
    "state": "done",
    "problems": []
@@ -206,6 +227,10 @@
    "problems": []
   },
   {
+   "id": "C1_10_1 [fleet]",
+   "problems": []
+  },
+  {
    "id": "X-n101-k25 [open+fleet]",
    "cost": "15,875",
    "dist": "15,875",
@@ -264,6 +289,10 @@
    "problems": []
   },
   {
+   "id": "C1_10_1 [open+fleet]",
+   "problems": []
+  },
+  {
    "id": "csv-table",
    "routes": 5,
    "problems": []
@@ -280,8 +309,16 @@
    "problems": []
   },
   {
+   "id": "csv-prize",
+   "routes": 1,
+   "objective": 133,
+   "dist": 132,
+   "lost": 1,
+   "problems": []
+  },
+  {
    "id": "stop",
-   "status": "Stopped after 0.10 s, 126 iterations. Best objective 28,692 with 27 routes.",
+   "status": "Stopped after 0.10 s, 125 iterations. Best objective 28,692 with 27 routes.",
    "seconds": 0.08
   }
  ],
