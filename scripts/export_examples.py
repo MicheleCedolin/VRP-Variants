@@ -19,7 +19,7 @@ import pyvrp
 import vrplib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from export_instance import spd_pickups  # noqa: E402
+from export_instance import PROFILE_BLOCK, spd_pickups  # noqa: E402
 
 INT64_MAX = 2**63 - 1
 
@@ -115,6 +115,13 @@ EXAMPLES = [
      "reload, and the release times were generated following Cattaruzza, D., Absi, N. and Feillet, D. (2016), "
      "Transportation Science 50(2), 676-693. The best-known value is the one listed with the instance.",
      "10.1287/trsc.2015.0608", 15006),
+    ("PR01-SD", "{inst}/SDVRPTW/PR01.vrp", "exact", "SDVRPTW",
+     "PR01 (48 customers, site-dependent vehicles, time windows)",
+     "Cordeau, J.-F. and Laporte, G. (2001). A tabu search algorithm for the site dependent vehicle routing problem "
+     "with time windows. INFOR 39(3), 292-298. Instance as distributed with the PyVRP benchmark instances (its file "
+     "states that it is based on that paper): four vehicle types, each of which may serve only some of the "
+     "customers; distances scaled by 1000. The best-known value is the one listed with the instance.",
+     "", 1655420),
 ]
 
 MAX_VALUE = 1 << 44  # pyvrp.constants.MAX_VALUE, the distance PyVRP puts on the edges that break the VRPB order
@@ -163,7 +170,7 @@ def convert(spec, roots):
     data = pyvrp.read(path.format(**roots), round_func=rounding)
     if len(rest) > 1 and rest[1] is not None:
         data = spd_pickups(data, rest[1])
-    assert data.num_profiles == 1 and not data.num_groups
+    assert (data.num_profiles == 1 or variant == "SDVRPTW") and not data.num_groups
     assert all(c.required == (c.prize == 0) for c in data.clients()), "a client is optional exactly when it has a prize"
     nd, nc, ns, dims = data.num_depots, data.num_clients, data.num_shipments, data.num_load_dimensions
     nl = nd + nc + 2 * ns
@@ -184,6 +191,27 @@ def convert(spec, roots):
     dur = np.asarray(data.duration_matrix(0))[np.ix_(order, order)]
 
     f = formula(x, y, rounding)
+    allowed = None
+    if data.num_profiles > 1:
+        # Site-dependent vehicles: PyVRP makes every distance to and from a customer that a profile may not serve
+        # MAX_VALUE (diagonal 0). The document stores the allowed customers per profile and the formula matrix once;
+        # the profile matrices are rebuilt from them here and must equal PyVRP's (app/assets/model.js blockClients).
+        assert nd == 1 and not ns
+        allowed = []
+        for p in range(data.num_profiles):
+            dp = np.asarray(data.distance_matrix(p))[np.ix_(order, order)]
+            du = np.asarray(data.duration_matrix(p))[np.ix_(order, order)]
+            blocked = [c for c in range(nc) if dp[0, nd + c] >= MAX_VALUE]
+            rec = f.copy()
+            for c in blocked:
+                rec[nd + c, :] = MAX_VALUE
+                rec[:, nd + c] = MAX_VALUE
+            np.fill_diagonal(rec, 0)
+            assert np.array_equal(rec, dp) and np.array_equal(rec, du), f"profile {p} is not the formula with blocked customers"
+            allowed.append([c for c in range(nc) if c not in blocked] if blocked else None)
+        # the blocked value of the app (PROFILE_BLOCK) must stay far above any route through all customers
+        assert PROFILE_BLOCK > 100 * f.max() * (nc + 1)
+        dist = dur = f
     backhaul_rule = variant == "VRPB"
     if backhaul_rule:
         # VRPB: linehaul (delivery > 0) before backhaul (pickup > 0), stated in the matrices as PyVRP's reader does
@@ -226,6 +254,9 @@ def convert(spec, roots):
                           num(v.unit_distance_cost), num(v.unit_duration_cost)]
                          for v in data.vehicle_types()],
         "capacity": [[int(c) for c in v.capacity] for v in data.vehicle_types()],
+        # site-dependent vehicles: the customers each routing profile may serve (null: all) and the profile of every
+        # vehicle type (app/assets/model.js hasProfiles)
+        **({"allowed": allowed, "vehicleProfile": [v.profile for v in data.vehicle_types()]} if allowed else {}),
         "matrices": matrices,
     }
     if rest and rest[0] is not None:

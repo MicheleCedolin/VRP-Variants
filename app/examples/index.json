@@ -215,5 +215,20 @@
   "file": "C201R0.25.json",
   "bytes": 5063,
   "matrices": "formula"
+ },
+ {
+  "id": "PR01-SD",
+  "name": "PR01 (48 customers, site-dependent vehicles, time windows)",
+  "variant": "SDVRPTW",
+  "reference": "Cordeau, J.-F. and Laporte, G. (2001). A tabu search algorithm for the site dependent vehicle routing problem with time windows. INFOR 39(3), 292-298. Instance as distributed with the PyVRP benchmark instances (its file states that it is based on that paper): four vehicle types, each of which may serve only some of the customers; distances scaled by 1000. The best-known value is the one listed with the instance.",
+  "doi": "",
+  "scale": 1000,
+  "bks": 1655420,
+  "clients": 48,
+  "depots": 1,
+  "vehicleTypes": 4,
+  "file": "PR01-SD.json",
+  "bytes": 3546,
+  "matrices": "formula"
  }
 ]

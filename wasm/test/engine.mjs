@@ -16,8 +16,8 @@ const M = await createVrpEngine();
 
 // ---- parse the plain-text instance (same format as native_solve.cpp)
 // first line: nd nc dims nvt [ns [nx [nvx]]]  (ns = number of pickup-and-delivery requests, optional; nx = 3 when every
-// client row ends with prize, required and release time; nvx = 2 when every vehicle type ends with the maximum number
-// of reloads and the reload depots)
+// client row ends with prize, required and release time; nvx = 3 when every vehicle type ends with the maximum number
+// of reloads, the reload depots and the routing profile; with profiles one matrix pair per profile)
 const text = readFileSync(instPath, "utf8");
 const eol = text.indexOf("\n");
 const head = text.slice(0, eol).split(/\s+/).filter(Boolean).map(Number);
@@ -48,7 +48,10 @@ for (let t = 0; t < nvt; t++) {
   vx.push(...take(nvx));
 }
 const ship = take(ns * (8 + dims));
-const dist = take(nl * nl), dur = take(nl * nl);
+// one distance and one duration matrix per routing profile (the largest profile of a vehicle type plus one)
+let nprof = 1;
+for (let t = 0; t < nvt && nvx; t++) nprof = Math.max(nprof, Number(vx[t * nvx + 2]) + 1);
+const dist = take(nprof * nl * nl), dur = take(nprof * nl * nl);
 
 // ---- helpers to move int64 arrays into the WASM heap
 const alloc = (bytes) => M._malloc(Math.max(bytes, 8));

@@ -7,6 +7,7 @@
 #include "../src/pyvrp_engine.h"
 
 #include <cstdint>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -34,7 +35,8 @@ int main(int argc, char **argv)
     // First line: nd nc dims nvt [ns [nx [nvx]]]; ns (number of shipments) is optional and 0 when missing; nx is the
     // number of extra fields after the pickups of every client (0, or PV_CL_EXTRA: prize, required, release time);
     // nvx is the number of extra fields after the capacity of every vehicle type (0, or PV_VTX_FIELDS: maximum
-    // number of reloads, reload depots)
+    // number of reloads, reload depots, routing profile); with profiles the file holds one distance and one duration
+    // matrix per profile
     int64_t nd, nc, dims, nvt, ns = 0, nx = 0, nvx = 0;
     {
         std::string first;
@@ -59,7 +61,6 @@ int main(int argc, char **argv)
     std::vector<int64_t> x(nl), y(nl), depot(3 * nd), client(3 * nc);
     std::vector<int64_t> del(nc * dims), pick(nc * dims), extra(nc * nx);
     std::vector<int64_t> vt(nvt * PV_VT_FIELDS), cap(nvt * dims), vx(nvt * nvx);
-    std::vector<int64_t> dist(nl * nl), dur(nl * nl);
 
     for (int64_t i = 0; i != nl; ++i)
         in >> x[i] >> y[i];
@@ -87,6 +88,12 @@ int main(int argc, char **argv)
     std::vector<int64_t> ship(ns * (8 + dims));
     for (auto &v : ship)
         in >> v;
+
+    // one distance and one duration matrix per routing profile (the largest profile of a vehicle type plus one)
+    int64_t numProfiles = 1;
+    for (int64_t t = 0; t != nvt && nvx; ++t)
+        numProfiles = std::max(numProfiles, vx[t * nvx + 2] + 1);
+    std::vector<int64_t> dist(numProfiles * nl * nl), dur(numProfiles * nl * nl);
     for (auto &v : dist)
         in >> v;
     for (auto &v : dur)

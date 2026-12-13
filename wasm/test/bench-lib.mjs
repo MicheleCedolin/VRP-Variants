@@ -5,8 +5,8 @@
 
 export function parseInstance(text) {
   // first line: nd nc dims nvt [ns [nx [nvx]]]  (ns = number of pickup-and-delivery requests, optional; nx = 3: prize,
-  // required and release time at the end of every client row; nvx = 2: maximum number of reloads and reload depots at
-  // the end of every vehicle type)
+  // required and release time at the end of every client row; nvx = 3: maximum number of reloads, reload depots and routing
+  // profile at the end of every vehicle type; with profiles one matrix pair per profile)
   const eol = text.indexOf("\n");
   const head = text.slice(0, eol).split(/\s+/).filter(Boolean).map(Number);
   const [nd, nc, dims, nvt] = head;
@@ -25,7 +25,9 @@ export function parseInstance(text) {
   const vt = [], cap = [], vx = [];
   for (let t = 0; t < nvt; t++) { vt.push(...take(10)); cap.push(...take(dims)); vx.push(...take(nvx)); }
   const ship = take(ns * (8 + dims));
-  const dist = take(nl * nl), dur = take(nl * nl);
+  let nprof = 1;  // one matrix pair per routing profile (the largest profile of a vehicle type plus one)
+  for (let t = 0; t < nvt && nvx; t++) nprof = Math.max(nprof, Number(vx[t * nvx + 2]) + 1);
+  const dist = take(nprof * nl * nl), dur = take(nprof * nl * nl);
   return { nd, nc, ns, nl, dims, nvt, x: xy.map((p) => p[0]), y: xy.map((p) => p[1]),
            depot, client, del, pick, extra, ship, vt, vx, cap, dist, dur };
 }

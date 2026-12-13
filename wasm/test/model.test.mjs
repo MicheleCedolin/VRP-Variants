@@ -200,10 +200,10 @@ console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine
   // engine arrays: prize, required, release time per customer; maximum reloads and reload depot mask per vehicle type
   const a = m.docToArrays(d);
   assert.deepEqual(a.extra, [0n, 1n, 0n, 0n, 1n, 125n, 0n, 1n, 0n]);
-  assert.deepEqual(a.vx, [m.INT64_MAX, 1n]);
+  assert.deepEqual(a.vx, [m.INT64_MAX, 1n, 0n]);
   // a reload depot is a bit of the mask, a finite number of reloads is passed on
   const two = { ...d, nd: 2, vehicleReload: [[3, [1]]] };
-  assert.deepEqual(m.docToArrays({ ...d, vehicleReload: [[3, [0, 2]]] }).vx, [3n, 5n]);
+  assert.deepEqual(m.docToArrays({ ...d, vehicleReload: [[3, [0, 2]]] }).vx, [3n, 5n, 0n]);
   assert.equal(two.vehicleReload[0][0], 3);
   // without release column or reloading nothing changes: no extras, no vehicle extras, no tags
   const plain = m.csvToDoc("x,y,demand\n0,0,0\n5,0,2\n0,5,3\n", { capacity: 10, vehicles: 2, rounding: "round", name: "t" });
@@ -243,7 +243,79 @@ console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine
   assert.deepEqual(mt.vehicleReload, [["inf", [0]]]);
   const mx = m.docToArrays(mt);
   assert.equal(mx.extra.length, 3 * mt.nc);
-  assert.deepEqual(mx.vx, [m.INT64_MAX, 1n]);
+  assert.deepEqual(mx.vx, [m.INT64_MAX, 1n, 0n]);
   assert.equal(m.minVehicles(mt), 0);
   console.log("OK   release times and several trips per vehicle: tables, engine arrays, trips in a route, exact model refused");
+}
+
+// Site-dependent vehicles: per routing profile the customers a vehicle type may serve (SDVRPTW).
+{
+  const sd = JSON.parse(await readFile(path.join(app, "examples/PR01-SD.json"), "utf8"));
+  const exact = await import(pathToFileURL(path.join(app, "assets/exact.js")).href);
+  const n = m.numLocations(sd), nd = sd.nd;
+  assert.ok(m.hasProfiles(sd));
+  assert.equal(m.numProfiles(sd), 4);
+  assert.deepEqual(sd.vehicleProfile, [0, 1, 2, 3]);
+  assert.ok(m.features(sd).includes("site-dependent vehicles") && m.features(sd).includes("4 vehicle types"));
+  // every profile is the distance matrix with the customers that the profile may not serve blocked, in both
+  // directions, diagonal 0 (PyVRP's reader; the value is PROFILE_BLOCK, see model.js)
+  const mats = m.buildMatrices(sd);
+  assert.equal(mats.profiles.length, 4);
+  assert.equal(mats.dist, mats.profiles[0].dist);
+  for (let p = 0; p < 4; p++) {
+    const ok = new Set(sd.allowed[p]);
+    const { dist, dur } = mats.profiles[p];
+    assert.equal(dur, dist, "duration equals distance when the matrix is a formula");
+    for (let c = 0; c < sd.nc; c++) {
+      const k = nd + c;
+      if (ok.has(c)) {
+        assert.ok(dist[0 * n + k] < m.PROFILE_BLOCK && dist[k * n + 0] < m.PROFILE_BLOCK);
+      } else {
+        assert.equal(dist[0 * n + k], m.PROFILE_BLOCK);
+        assert.equal(dist[k * n + 0], m.PROFILE_BLOCK);
+        assert.equal(dist[k * n + (nd + (c + 1) % sd.nc)], m.PROFILE_BLOCK);
+        assert.equal(dist[k * n + k], 0);
+      }
+    }
+  }
+  // an allowed customer has the same distance in every profile that may serve it
+  const both = [...Array(sd.nc).keys()].filter((c) => sd.allowed.every((a) => a.includes(c)));
+  assert.ok(both.length >= 2);
+  assert.equal(mats.profiles[0].dist[nd + both[0]], mats.profiles[3].dist[nd + both[0]]);
+  // engine arrays: all distance matrices (one per profile) one after the other, vehicle extras with the profile
+  const a = m.docToArrays(sd);
+  assert.equal(a.dist.length, 4 * n * n);
+  assert.equal(a.dur.length, 4 * n * n);
+  assert.equal(a.dist[n * n + 1], BigInt(mats.profiles[1].dist[1]));
+  assert.deepEqual(a.vx, [m.INT64_MAX, 0n, 0n, m.INT64_MAX, 0n, 1n, m.INT64_MAX, 0n, 2n, m.INT64_MAX, 0n, 3n]);
+  // a route is measured with the matrix of its vehicle's profile: a customer that the type may not serve costs
+  // PROFILE_BLOCK twice, one that it may serve its distance from the depot and back
+  const blocked0 = [...Array(sd.nc).keys()].find((c) => !sd.allowed[0].includes(c));
+  assert.ok(blocked0 !== undefined);
+  const forbidden = m.routeStats(sd, { vehicleType: 0, visits: [blocked0] }, mats).dist;
+  assert.equal(forbidden, 2 * m.PROFILE_BLOCK);
+  const home = m.routeStats(sd, { vehicleType: 0, visits: [both[0]] }, mats).dist;
+  assert.equal(home, mats.profiles[0].dist[nd + both[0]] + mats.profiles[0].dist[(nd + both[0]) * n]);
+  // no profiles: one matrix pair, no vehicle extras, profile 0 for every type
+  const plain = JSON.parse(await readFile(path.join(app, "examples/RC208.json"), "utf8"));
+  assert.ok(!m.hasProfiles(plain) && m.numProfiles(plain) === 1 && m.vehicleProfile(plain, 0) === 0);
+  assert.equal(m.buildMatrices(plain).profiles.length, 1);
+  assert.deepEqual(m.docToArrays(plain).vx, []);
+  assert.equal(m.docToArrays(plain).dist.length, m.numLocations(plain) ** 2);
+  // open routes: every return to the depot is free in every profile (the blocked customers' rows too, as in the
+  // Python parity tests), fewer vehicles first is not offered, the exact model refuses
+  const open = { ...sd, open: true };
+  assert.ok(m.canOpen(open) && m.openBlocker(open) === "");
+  for (const { dist } of m.buildMatrices(open).profiles) for (let c = 0; c < sd.nc; c++) assert.equal(dist[(nd + c) * n + 0], 0);
+  assert.ok(!m.canFleetFirst(sd) && /only some of the customers/.test(m.fleetFirstBlocker(sd)));
+  assert.equal(exact.checkExact(sd).ok, false);
+  assert.match(exact.checkExact(sd).reason, /Site-dependent/);
+  // one vehicle type that may not serve every customer is still site dependent (and may be limited in number)
+  const one = { ...sd, vehicleTypes: [sd.vehicleTypes[1]], capacity: [sd.capacity[1]], allowed: [sd.allowed[1]], vehicleProfile: [0] };
+  assert.ok(m.hasProfiles(one) && m.canLimitFleet(one));
+  assert.equal(exact.checkExact(one).ok, false);
+  assert.match(exact.checkExact(one).reason, /Site-dependent/);
+  assert.equal(m.docToArrays(one).dist.length, n * n);
+  assert.equal(sd.truncated, undefined);
+  console.log("OK   site-dependent vehicles: profile matrices, engine arrays, route distance per profile, open routes, exact model refused");
 }

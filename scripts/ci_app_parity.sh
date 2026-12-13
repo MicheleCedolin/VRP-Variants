@@ -33,6 +33,8 @@ run lc101 "$INST/PDPTW/Li100/lc101.vrp" exact closed open fleet open+fleet
 run C1_10_1 "$INST/PCVRPTW/C1_10_1.vrp" dimacs closed open
 # several trips per vehicle (reloading at the depot) and release times; open routes and fewer vehicles first are not offered
 run C201R0.25 "$INST/MTVRPTWR/C201R0.25.vrp" dimacs closed
+# site-dependent vehicles (each vehicle type may serve only some customers; distances scaled by 1000); fewer vehicles first is not offered
+run PR01-SD "$INST/SDVRPTW/PR01.vrp" exact closed open
 # simultaneous pickup and delivery: the pickups are derived by export_instance.spd_pickups (seed 1), as in the example
 XFLAGS=spd run X-n101-k25-SPD "$INST/CVRP/X-n101-k25.vrp" round closed open fleet open+fleet
 exit "$fail"

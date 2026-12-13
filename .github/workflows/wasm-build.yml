@@ -130,6 +130,20 @@ jobs:
             --instance $D/OkSmallMultipleReloadDepots.txt $D/OkSmallMultipleTrips.txt $D/OkSmallReleaseTimes.txt \
             --round none --seeds 1 2 --iters 1000 2>&1 | tee -a build/parity-native.log
 
+      - name: Engine parity with site-dependent vehicles (SDVRPTW)
+        run: |
+          set -o pipefail
+          I=instances-src/SDVRPTW
+          # each vehicle type has its own routing profile: the matrix with the customers it may not serve blocked (the
+          # blocked value is 2^33 in the tests and in the app, see scripts/export_instance.py PROFILE_BLOCK); the
+          # distances are scaled by 1000 ("exact" rounding), the unit of the instances' best-known values
+          .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+            --instance $I/PR01.vrp $I/PR02.vrp $I/PR05.vrp $I/PR12.vrp \
+            --round exact --seeds 1 2 --iters 1000 2>&1 | tee -a build/parity-native.log
+          # open routes
+          .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+            --instance $I/PR01.vrp $I/PR05.vrp --round exact --seeds 1 2 --iters 1000 --open 2>&1 | tee -a build/parity-native.log
+
       - name: Install Emscripten
         run: |
           set -o pipefail
@@ -161,7 +175,8 @@ jobs:
             build/native/native_solve build/wasm/vrp_engine.mjs 1000 \
             $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp $D/SmallVRPSPD.vrp \
             $D/OkSmallPrizes.txt instances-src/PCVRPTW/C1_10_1.vrp \
-            $D/OkSmallMultipleReloadDepots.txt instances-src/MTVRPTWR/C201R0.25.vrp 2>&1 | tee build/parity-wasm.log
+            $D/OkSmallMultipleReloadDepots.txt instances-src/MTVRPTWR/C201R0.25.vrp \
+            instances-src/SDVRPTW/PR01.vrp instances-src/SDVRPTW/PR02.vrp 2>&1 | tee build/parity-wasm.log
 
       - name: App engine layer in Node (sliced session == one-shot == native)
         run: |

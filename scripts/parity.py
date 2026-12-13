@@ -29,7 +29,7 @@ from pyvrp import solve
 from pyvrp.stop import MaxIterations
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from export_instance import export, fleet_first, open_routes, spd_pickups  # noqa: E402
+from export_instance import export, fleet_first, open_routes, shrink_blocked, spd_pickups  # noqa: E402
 
 
 def run_python(data, seed, iters):
@@ -129,7 +129,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for path in args.instance:
             name = os.path.basename(path)
-            data = pyvrp.read(path, round_func=args.round_func)
+            data = shrink_blocked(pyvrp.read(path, round_func=args.round_func))  # site-dependent: see export_instance
             if args.spd is not None:
                 data = spd_pickups(data, args.spd)
             if args.fleet:

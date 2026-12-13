@@ -496,6 +496,7 @@ PvInstance *buildInstance(int32_t numDepots,
     }
 
     std::vector<VehicleType> vehTypes;
+    size_t numProfiles = 1;
     for (size_t t = 0; t != static_cast<size_t>(numVehicleTypes); ++t)
     {
         auto const *f = vehicleTypes + t * PV_VT_FIELDS;
@@ -503,9 +504,11 @@ PvInstance *buildInstance(int32_t numDepots,
         for (size_t d = 0; d != dims; ++d)
             cap.emplace_back(capacity[t * dims + d]);
 
-        // Reloading at depots (see PV_VTX_FIELDS): the vehicle may return to these depots in the middle of a route.
+        // Reloading at depots and the routing profile (see PV_VTX_FIELDS): the vehicle may return to these depots in
+        // the middle of a route, and drives on the matrices of its profile.
         std::vector<size_t> reloadDepots;
         size_t maxReloads = std::numeric_limits<size_t>::max();
+        size_t profile = 0;
         if (vehicleExtra)
         {
             auto const *g = vehicleExtra + t * PV_VTX_FIELDS;
@@ -515,6 +518,11 @@ PvInstance *buildInstance(int32_t numDepots,
             for (size_t d = 0; d != nd && d != 63; ++d)
                 if ((g[1] >> d) & 1)
                     reloadDepots.push_back(d);
+
+            if (g[2] < 0)
+                throw std::invalid_argument("negative routing profile");
+            profile = static_cast<size_t>(g[2]);
+            numProfiles = std::max(numProfiles, profile + 1);
         }
 
         vehTypes.emplace_back(static_cast<size_t>(f[0]),
@@ -528,27 +536,31 @@ PvInstance *buildInstance(int32_t numDepots,
                               Distance(f[7]),
                               Cost(f[8]),
                               Cost(f[9]),
-                              0,             // profile
+                              profile,
                               std::nullopt,  // start late
                               std::vector<Load>{},
                               reloadDepots,
                               maxReloads);
     }
 
-    std::vector<Distance> distValues;
-    std::vector<Duration> durValues;
-    distValues.reserve(nl * nl);
-    durValues.reserve(nl * nl);
-    for (size_t i = 0; i != nl * nl; ++i)
-    {
-        distValues.emplace_back(dist[i]);
-        durValues.emplace_back(dur[i]);
-    }
-
+    // One pair of matrices per routing profile, one after the other in `dist` and `dur`.
     std::vector<Matrix<Distance>> distMats;
     std::vector<Matrix<Duration>> durMats;
-    distMats.emplace_back(std::move(distValues), nl, nl);
-    durMats.emplace_back(std::move(durValues), nl, nl);
+    for (size_t p = 0; p != numProfiles; ++p)
+    {
+        std::vector<Distance> distValues;
+        std::vector<Duration> durValues;
+        distValues.reserve(nl * nl);
+        durValues.reserve(nl * nl);
+        for (size_t i = p * nl * nl; i != (p + 1) * nl * nl; ++i)
+        {
+            distValues.emplace_back(dist[i]);
+            durValues.emplace_back(dur[i]);
+        }
+
+        distMats.emplace_back(std::move(distValues), nl, nl);
+        durMats.emplace_back(std::move(durValues), nl, nl);
+    }
 
     // Shipments (pickup and delivery pairs). shipmentData: numShipments * (8 + numDims) values,
     // pickupLocation, deliveryLocation, pickup tw early/late/service, delivery tw early/late/service, amount.

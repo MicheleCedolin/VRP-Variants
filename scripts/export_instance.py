@@ -17,15 +17,38 @@ def open_routes(data: pyvrp.ProblemData) -> pyvrp.ProblemData:
     client -> depot distance and duration is 0. The browser app does the same in app/assets/model.js."""
     import numpy as np
 
-    if data.num_profiles != 1:
-        raise ValueError("only a single routing profile is supported")
     nd = data.num_depots
-    mats = []
-    for mat in (data.distance_matrix(0), data.duration_matrix(0)):
-        m = np.array(mat).copy()
-        m[nd:, :nd] = 0
-        mats.append(m)
-    return data.replace(distance_matrices=[mats[0]], duration_matrices=[mats[1]])
+    dists, durs = [], []
+    for p in range(data.num_profiles):  # every routing profile: the return to the depot is free on all of them
+        for mat, out in ((data.distance_matrix(p), dists), (data.duration_matrix(p), durs)):
+            m = np.array(mat).copy()
+            m[nd:, :nd] = 0
+            out.append(m)
+    return data.replace(distance_matrices=dists, duration_matrices=durs)
+
+
+# Site-dependent vehicles (several routing profiles): pyvrp.read makes the distance and the duration to and from every
+# client that a vehicle type may not serve 2^44 (pyvrp.constants.MAX_VALUE). Together with the penalties of the search
+# (up to 100,000 per unit) the sums reach the limit of a 64-bit integer, so the cost overflows (signed overflow, found
+# with -fsanitize=signed-integer-overflow on PR02) and the first local search needs minutes instead of seconds. The app
+# and these tests use 2^33 instead, still hundreds of times the cost of any solution of the bundled instances. The
+# Python runs of the parity tests get the same matrices (shrink_blocked), so they remain comparable.
+PROFILE_BLOCK = 1 << 33
+
+
+def shrink_blocked(data: pyvrp.ProblemData) -> pyvrp.ProblemData:
+    """Replace the 2^44 of pyvrp.read in the matrices of every routing profile by PROFILE_BLOCK (see above). Does
+    nothing for a single routing profile (the backhaul rule of VRPB uses 2^44 too, and is left as PyVRP reads it)."""
+    import numpy as np
+
+    if data.num_profiles == 1:
+        return data
+    max_value = 1 << 44
+    dists = [np.where(np.array(data.distance_matrix(p)) >= max_value, PROFILE_BLOCK, np.array(data.distance_matrix(p)))
+             for p in range(data.num_profiles)]
+    durs = [np.where(np.array(data.duration_matrix(p)) >= max_value, PROFILE_BLOCK, np.array(data.duration_matrix(p)))
+            for p in range(data.num_profiles)]
+    return data.replace(distance_matrices=dists, duration_matrices=durs)
 
 
 def spd_pickups(data: pyvrp.ProblemData, seed: int = 1) -> pyvrp.ProblemData:
@@ -74,8 +97,8 @@ def fleet_first(data: pyvrp.ProblemData, m_scale: float = 1.0) -> pyvrp.ProblemD
 
 
 def export(data: pyvrp.ProblemData, path: str) -> None:
-    if data.num_profiles != 1:
-        raise ValueError("only a single routing profile is supported")
+    if data.num_profiles > 1 and data.num_shipments:
+        raise ValueError("routing profiles are only supported without pickup and delivery shipments")
     if data.num_groups:
         raise ValueError("client groups are not supported yet")
 
@@ -94,18 +117,21 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
     locs = data.locations()
 
     # Optional clients with prizes and release times: every client row ends with prize, required and release time
-    # (header field 6 = 3). Reloading at depots: every vehicle type row ends with the maximum number of reloads and a
-    # bit mask of the reload depots (header field 7 = 2). See PV_CL_EXTRA and PV_VTX_FIELDS in pyvrp_engine.h.
+    # (header field 6 = 3). Reloading at depots and routing profiles (site-dependent vehicles): every vehicle type row
+    # ends with the maximum number of reloads, a bit mask of the reload depots and the routing profile (header field
+    # 7 = 3); the file then holds one distance and one duration matrix per profile. See PV_CL_EXTRA and PV_VTX_FIELDS
+    # in pyvrp_engine.h.
     int64_max = 2**63 - 1
     if nd > 63:
         raise ValueError("reload depots are a bit mask: at most 63 depots")
     extra = any(c.prize or not c.required or c.release_time for c in data.clients())
     reloads = any(v.reload_depots for v in data.vehicle_types())
+    profiles = data.num_profiles > 1
     head = f"{nd} {nc} {dims} {data.num_vehicle_types} {ns}"
-    if extra or reloads:
+    if extra or reloads or profiles:
         head += " 3" if extra else " 0"
-    if reloads:
-        head += " 2"
+    if reloads or profiles:
+        head += " 3"
     lines = [head]
     for k in order:
         lines.append(f"{round(locs[k].x)} {round(locs[k].y)}")
@@ -124,7 +150,6 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
         if (
             v.max_overtime
             or v.unit_overtime_cost
-            or v.profile != 0
             or v.start_late != v.tw_late
         ):
             raise ValueError("unsupported vehicle type features")
@@ -141,8 +166,8 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
             v.unit_duration_cost,
             *v.capacity,
         ]
-        if reloads:
-            row += [min(v.max_reloads, int64_max), sum(1 << d for d in v.reload_depots)]
+        if reloads or profiles:
+            row += [min(v.max_reloads, int64_max), sum(1 << d for d in v.reload_depots), v.profile]
         lines.append(" ".join(map(str, row)))
 
     for k, sh in enumerate(ships):
@@ -155,10 +180,13 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
 
     import numpy as np
 
-    for mat in (data.distance_matrix(0), data.duration_matrix(0)):
-        assert mat.shape == (nl, nl)
-        mat = np.asarray(mat)[np.ix_(order, order)]
-        lines.append(" ".join(map(str, mat.reshape(-1).tolist())))
+    # all distance matrices (one per routing profile), then all duration matrices
+    for getter in (data.distance_matrix, data.duration_matrix):
+        for p in range(data.num_profiles):
+            mat = getter(p)
+            assert mat.shape == (nl, nl)
+            mat = np.asarray(mat)[np.ix_(order, order)]
+            lines.append(" ".join(map(str, mat.reshape(-1).tolist())))
 
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")
@@ -168,7 +196,7 @@ if __name__ == "__main__":
     src, dst = sys.argv[1], sys.argv[2]
     rounding = sys.argv[3] if len(sys.argv) > 3 else "dimacs"
     flags = set(sys.argv[4:])  # "open", "fleet" and/or "spd" (derived pickups, see spd_pickups)
-    data = pyvrp.read(src, round_func=rounding)
+    data = shrink_blocked(pyvrp.read(src, round_func=rounding))
     if "spd" in flags:
         data = spd_pickups(data, 1)
     if "fleet" in flags:

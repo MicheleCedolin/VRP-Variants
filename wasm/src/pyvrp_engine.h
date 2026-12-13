@@ -95,12 +95,16 @@ PvInstance *pv_instance_create_pd(int32_t numDepots,
 //   0 maxReloads (INT64_MAX: unlimited)   1 reloadDepots: bit d set = the vehicle may return to depot d in the middle
 //   of a route, to unload its pickups and load the deliveries of the next trip (several trips per vehicle).
 //   A vehicle type with no bit set makes one trip.
-#define PV_VTX_FIELDS 2
+//   2 profile: index of the routing profile of the vehicle type, i.e. which pair of distance and duration matrices
+//   its vehicles drive on (site-dependent vehicles: a profile makes the clients it may not serve unreachable). `dist`
+//   and `dur` then hold one numLocations x numLocations matrix per profile, in the order of the profile index; the
+//   number of profiles is the largest profile index plus one (1 when vehicleExtra is NULL).
+#define PV_VTX_FIELDS 3
 
 // Same as pv_instance_create_pd, with per-client extras (optional clients with prizes, release times) and per-vehicle
 // extras (reloading at depots).
 //   clientExtra      : numClients * PV_CL_EXTRA values (NULL: every client required, no prizes, no release times)
-//   vehicleExtra     : numVehicleTypes * PV_VTX_FIELDS values (NULL: one trip per vehicle)
+//   vehicleExtra     : numVehicleTypes * PV_VTX_FIELDS values (NULL: one trip per vehicle, profile 0)
 PvInstance *pv_instance_create_x(int32_t numDepots,
                                  int32_t numClients,
                                  int32_t numShipments,

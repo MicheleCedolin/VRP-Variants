@@ -34,7 +34,7 @@
 // divides times and costs by the scale, and loads by their common divisor, so that its numbers stay moderate; the
 // objective and the bound are given back in solver units.
 
-import { buildMatrices, hasBackhaulRule, hasPrizes, hasRelease, hasReloads, numLocations, numShipments } from "./model.js";
+import { buildMatrices, hasBackhaulRule, hasPrizes, hasProfiles, hasRelease, hasReloads, numLocations, numShipments } from "./model.js";
 
 const INF = "inf";
 const isInf = (v) => v === INF || v === Infinity;
@@ -48,6 +48,7 @@ export function checkExact(doc, lim = LIMITS) {
   const no = (reason) => ({ ok: false, reason });
   const ns = numShipments(doc), nc = doc.nc;
   if (doc.nd !== 1) return no("The exact model has one depot.");
+  if (hasProfiles(doc)) return no("Site-dependent vehicles (vehicle types that may serve only some customers) are not modelled.");
   if (doc.vehicleTypes.length !== 1) return no("The exact model has one vehicle type.");
   if (doc.dims !== 1) return no("The exact model has one load dimension.");
   const v = doc.vehicleTypes[0];

@@ -41,11 +41,57 @@ function openReturn(mat, doc) {
   return out;
 }
 
+// Site-dependent vehicles (several routing profiles): doc.allowed[p] = the customers (0-based) that vehicles of
+// profile p may serve, or null when they may serve all; doc.vehicleProfile[t] = the profile of vehicle type t.
+// PyVRP makes the distance and the duration to and from every other customer MAX_VALUE (2^44) for that profile.
+// Here the value is 2^33: with 2^44 the sums of distance and penalty reach the limit of a 64-bit integer and the
+// cost overflows (found with -fsanitize=signed-integer-overflow), which made the first local search of medium
+// instances take minutes; 2^33 is still hundreds of times the cost of any solution of the bundled instances
+// (scripts/export_instance.py PROFILE_BLOCK has the same value for the Python parity tests).
+export const PROFILE_BLOCK = 2 ** 33;
+
+export function hasProfiles(doc) {
+  return Boolean(doc) && Array.isArray(doc.allowed) && doc.allowed.length > 0;
+}
+
+export function numProfiles(doc) {
+  return hasProfiles(doc) ? doc.allowed.length : 1;
+}
+
+export function vehicleProfile(doc, t) {
+  return doc.vehicleProfile ? doc.vehicleProfile[t] : 0;
+}
+
+function blockClients(mat, doc, allowed) {
+  if (!allowed) return mat;
+  const n = numLocations(doc);
+  const ok = new Set(allowed);
+  const out = mat.slice();
+  for (let c = 0; c < doc.nc; c++) {
+    if (ok.has(c)) continue;
+    const k = doc.nd + c;
+    for (let j = 0; j < n; j++) { out[k * n + j] = PROFILE_BLOCK; out[j * n + k] = PROFILE_BLOCK; }
+  }
+  for (let i = 0; i < n; i++) out[i * n + i] = 0;
+  return out;
+}
+
+// The matrices of the engine: {dist, dur} of profile 0 and, in profiles, those of every profile (one entry
+// {dist, dur} per profile; a single one when the vehicles are not site dependent).
 export function buildMatrices(doc) {
-  const base = buildClosedMatrices(doc, doc.matrices);
-  if (!doc.open) return base;
-  const dist = openReturn(base.dist, doc);
-  return { dist, dur: base.dur === base.dist ? dist : openReturn(base.dur, doc) };
+  const closed = buildClosedMatrices(doc, doc.matrices);
+  const same = closed.dur === closed.dist;
+  const lists = hasProfiles(doc) ? doc.allowed : [null];
+  const profiles = lists.map((allowed) => {
+    let dist = blockClients(closed.dist, doc, allowed);
+    let dur = same ? dist : blockClients(closed.dur, doc, allowed);
+    if (doc.open) {
+      dist = openReturn(dist, doc);
+      dur = same ? dist : openReturn(dur, doc);
+    }
+    return { dist, dur };
+  });
+  return { ...profiles[0], profiles };
 }
 
 // Fewer vehicles first (hierarchical objective of the OVRP literature: fleet size, then distance).
@@ -56,7 +102,7 @@ export function buildMatrices(doc) {
 // has a fixed cost of its own (with fixed costs the order would only be approximate).
 // scripts/export_instance.py fleet_first() computes the same number for the Python parity tests.
 export function canFleetFirst(doc) {
-  return doc.vehicleTypes.every((v) => v[3] === 0) && !hasBackhaulRule(doc) && !hasPrizes(doc) && !hasReloads(doc);
+  return doc.vehicleTypes.every((v) => v[3] === 0) && !hasBackhaulRule(doc) && !hasPrizes(doc) && !hasReloads(doc) && !hasProfiles(doc);
 }
 
 // Why "fewer vehicles first" is not offered, for the note under the box ("" when it is offered).
@@ -64,6 +110,7 @@ export function fleetFirstBlocker(doc) {
   if (hasBackhaulRule(doc)) return "Not offered for this instance: the rule that deliveries come before pickups is built from very large distances, which would make the extra cost per vehicle too large for the search.";
   if (hasPrizes(doc)) return "Not offered for this instance: its customers are optional, so the objective also contains the prizes of the customers that are not visited, and the extra cost per vehicle could no longer be told apart from them.";
   if (hasReloads(doc)) return "Not offered for this instance: its vehicles make several trips, and the extra cost per vehicle (larger than the cost of serving every customer on a route of its own) has not been checked for that case.";
+  if (hasProfiles(doc)) return "Not offered for this instance: its vehicle types may serve only some of the customers, and the extra cost per vehicle (larger than the cost of serving every customer on a route of its own) has not been checked for that case.";
   if (!doc.vehicleTypes.every((v) => v[3] === 0)) return "Not offered for this instance: its vehicles have fixed costs, which already weigh the fleet size against the distance.";
   return "";
 }
@@ -232,7 +279,7 @@ function buildClosedMatrices(doc, m) {
 // The arrays of pv_instance_create(), as BigInt (written into an int64 heap view).
 export function docToArrays(doc) {
   const { nd, nc, dims } = doc;
-  const { dist, dur } = buildMatrices(doc);
+  const { profiles } = buildMatrices(doc);
   const m = doc.fleetFirst ? vehicleCost(doc) : 0;
   const types = doc.vehicleTypes.map((v) => (m ? [v[0], v[1], v[2], v[3] + m, ...v.slice(4)] : v));
   return {
@@ -247,7 +294,8 @@ export function docToArrays(doc) {
     pick: doc.pickup.flat().map(big),
     vt: types.flat().map(big),
     cap: doc.capacity.flat().map(big),
-    dist: dist.map(big), dur: dur.map(big),
+    // the matrices of every routing profile, one after the other (all distance matrices, then all duration matrices)
+    dist: profiles.flatMap((m) => m.dist).map(big), dur: profiles.flatMap((m) => m.dur).map(big),
     // per customer: prize, required (0 for a customer with a prize), release time; empty when none of them is used
     extra: hasPrizes(doc) || hasRelease(doc)
       ? Array.from({ length: nc }, (_, c) => {
@@ -255,9 +303,13 @@ export function docToArrays(doc) {
         return [p, p > 0 ? 0 : 1, doc.release ? doc.release[c] : 0];
       }).flat().map(big)
       : [],
-    // per vehicle type: maximum number of reloads, the reload depots as a bit mask; empty when no vehicle reloads
-    vx: hasReloads(doc)
-      ? doc.vehicleReload.flatMap(([max, depots]) => [big(max), depots.reduce((m, d) => m | (1n << BigInt(d)), 0n)])
+    // per vehicle type: maximum number of reloads, the reload depots as a bit mask, the routing profile; empty when
+    // no vehicle reloads and the vehicles are not site dependent
+    vx: hasReloads(doc) || hasProfiles(doc)
+      ? doc.vehicleTypes.flatMap((_, t) => {
+        const [max, depots] = doc.vehicleReload ? doc.vehicleReload[t] : ["inf", []];
+        return [big(max), depots.reduce((m, d) => m | (1n << BigInt(d)), 0n), BigInt(vehicleProfile(doc, t))];
+      })
       : [],
   };
 }
@@ -277,6 +329,7 @@ export function features(doc) {
   if (hasPrizes(doc)) tags.push("optional customers with prizes");
   if (hasRelease(doc)) tags.push("release times");
   if (hasReloads(doc)) tags.push("several trips per vehicle");
+  if (hasProfiles(doc)) tags.push("site-dependent vehicles");
   if (doc.vehicleTypes.some((v) => v[3] !== 0)) tags.push("fixed vehicle costs");
   if (doc.open) tags.push("open routes");
   if (doc.fleetFirst) tags.push("fewer vehicles first");
@@ -380,8 +433,9 @@ export function routeStats(doc, route, matrices) {
   const n = numLocations(doc);
   const vt = doc.vehicleTypes[route.vehicleType];
   const stops = [vt[1], ...route.visits.map((v) => visitLocation(doc, v)), vt[2]];
+  const mat = matrices.profiles ? matrices.profiles[vehicleProfile(doc, route.vehicleType)] : matrices;
   let dist = 0;
-  for (let k = 0; k + 1 < stops.length; k++) dist += matrices.dist[stops[k] * n + stops[k + 1]];
+  for (let k = 0; k + 1 < stops.length; k++) dist += mat.dist[stops[k] * n + stops[k + 1]];
   const pickup = route.visits.reduce((s, c) => s + (c >= 0 && c < doc.nc ? doc.pickup[c][0] : 0), 0);
   // Load: the goods on board, at most. The vehicle leaves with all deliveries of its customers; a customer takes
   // delivery out and brings pickup in; a request is on board between its pickup and its delivery. A return to the
