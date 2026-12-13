@@ -1,6 +1,6 @@
-# wasm-build run 28
+# wasm-build run 29
 
-- repository commit: 20e1a83e16dfe1ccbdfcf336dba75a6e6851b695
+- repository commit: e474b2170e8646bfbd1563d334a7c64486ffe7b3
 - PyVRP: v0.14.1 (a1a9a700e104e53ba908cf81b76a3d9f7132a43c)
 - job status when this step ran: success
 - gcc: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
@@ -76,7 +76,7 @@ OK   optional customers with prizes: tables, engine arrays, unvisited customers,
 OK   release times and several trips per vehicle: tables, engine arrays, trips in a route, exact model refused
 OK   site-dependent vehicles: profile matrices, engine arrays, route distance per profile, open routes, exact model refused
 OK   customer groups (GVRP): tables, engine arrays, groups served, fleet rules, exact model refused
-OK   service worker: 49 files precached, cache vrp-variants-394ab88b63aa
+OK   service worker: 49 files precached, cache vrp-variants-d7e5dd62e4f3
 OK   CMT3-latency [fleet]: option not offered for fixed vehicle costs (box disabled, note shown)
 OK   CMT4-latency [fleet]: option not offered for fixed vehicle costs (box disabled, note shown)
 OK   X-n101-k25 [open+fleet]: objective 15,875, 26 routes (equals native)
@@ -102,7 +102,7 @@ OK   csv-spd: 9 customers served in 4 routes, load on board within capacity
 OK   csv-prize: 5 of 6 customers served, objective 133 = distance 132 + prize 1
 OK   csv-reload: 4 customers served on one vehicle in 4 trips, load per trip within capacity
 OK   csv-group: 3 of 6 customers visited (one per group, the nearest), objective 26 = distance 26
-OK   stop button: Stopped after 0.10 s, 94 iterations. Best objective 28,692 with 27 routes. (0.10 s)
+OK   stop button: Stopped after 0.10 s, 104 iterations. Best objective 28,692 with 27 routes. (0.10 s)
 OK   privacy page served and mentions GoatCounter
 OK   Learn page reached from the Solver; sections and references present
 OK   offline: 49 files cached; the page loaded and solved (27 routes, 300 iterations) with the network off; exact solution of C101-25 (191.3); Learn page served
@@ -154,7 +154,7 @@ OK   R101-25 [exact]: optimum 617.1 with 8 vehicles in the page, published 617.1
 OK   RC101-25 [exact]: optimum 461.1 with 4 vehicles in the page, published 461.1; PyVRP found 461.1; the optimum is 461.1. PyVRP's solution is optimal.
 OK   lc101-25 [exact]: optimum 360.24 in 5 routes (50 stops)
 OK   RC208-10 [time limit]: Time limit: objective 137.5, lower bound 108.9, gap 20.80 %
-OK   RC208-10 [stop]: Stopped. Best objective 137.5, lower bound 106.6. (0.01 s)
+OK   RC208-10 [stop]: Stopped. Best objective 137.5, lower bound 106.5. (0.01 s)
 OK   a second run after Stop works (Time limit)
 OK   csv table [exact]: Optimal, objective 217, 3 routes
 OK   csv table [exact, at most 2 vehicles]: No solution exists
@@ -164,10 +164,10 @@ all exact-solution UI checks passed
 ## speed: native vs WASM (same seed and iterations; median of 3 runs, first run in brackets)
 | instance | clients | iterations | native s, median (first) | Node WASM s | Node/native | Chrome WASM s | Chrome/native | same cost in all |
 |---|---|---|---|---|---|---|---|---|
-| PR11A | 360 | 3000 | 2.78 (2.80) | 4.72 (4.77) | 1.70x | 4.65 (4.93) | 1.67x | yes |
-| X-n401-k29 | 400 | 2000 | 1.61 (1.61) | 2.74 (2.74) | 1.70x | 2.68 (2.69) | 1.66x | yes |
-| R1_10_1 | 1000 | 1000 | 1.89 (1.89) | 3.00 (2.99) | 1.59x | 2.97 (2.90) | 1.57x | yes |
-| X-n1001-k43 | 1000 | 1000 | 1.59 (1.59) | 2.61 (2.65) | 1.65x | 2.60 (2.60) | 1.64x | yes |
+| PR11A | 360 | 3000 | 2.24 (2.25) | 4.43 (4.49) | 1.98x | 4.28 (4.40) | 1.91x | yes |
+| X-n401-k29 | 400 | 2000 | 1.27 (1.28) | 2.57 (2.58) | 2.03x | 2.49 (2.49) | 1.97x | yes |
+| R1_10_1 | 1000 | 1000 | 1.49 (1.48) | 2.78 (2.76) | 1.87x | 2.70 (2.68) | 1.81x | yes |
+| X-n1001-k43 | 1000 | 1000 | 1.24 (1.23) | 2.42 (2.44) | 1.95x | 2.35 (2.35) | 1.89x | yes |
 
 Node: node v22.23.5
 
@@ -175,14 +175,14 @@ Chrome: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) H
 
 ## native.log (last 40 lines)
 ```
-compile: 19s (35 translation units)
-link: 7s
+compile: 16s (35 translation units)
+link: 6s
 ```
 
 ## wasm.log (last 40 lines)
 ```
-compile: 14s (35 translation units)
-link: 8s
+compile: 13s (35 translation units)
+link: 7s
 ```
 
 ## smoke-test.log (last 40 lines)
@@ -194,46 +194,46 @@ PASS: WASM matches native and hand-computed values
 
 ## parity-native.log (last 40 lines)
 ```
-OK   OkSmallPrizes.txt seed=1 iters=1000 cost=3305 py=0.04s native=0.01s
+OK   OkSmallPrizes.txt seed=1 iters=1000 cost=3305 py=0.03s native=0.02s
 OK   OkSmallPrizes.txt seed=2 iters=1000 cost=3305 py=0.02s native=0.01s
-OK   C1_10_1.vrp [open] seed=1 iters=1000 cost=224555 py=0.76s native=0.78s
-OK   C1_10_1.vrp [open] seed=2 iters=1000 cost=231147 py=0.77s native=0.81s
-OK   C201R0.25.vrp seed=1 iters=1000 cost=15392 py=1.38s native=1.30s
-OK   C201R0.25.vrp seed=2 iters=1000 cost=15611 py=1.36s native=1.30s
-OK   RC208R0.5.vrp seed=1 iters=1000 cost=17166 py=1.67s native=1.61s
-OK   RC208R0.5.vrp seed=2 iters=1000 cost=17137 py=1.64s native=1.58s
-OK   R211R0.75.vrp seed=1 iters=1000 cost=12868 py=1.55s native=1.51s
-OK   R211R0.75.vrp seed=2 iters=1000 cost=12822 py=1.51s native=1.46s
+OK   C1_10_1.vrp [open] seed=1 iters=1000 cost=224555 py=0.65s native=0.68s
+OK   C1_10_1.vrp [open] seed=2 iters=1000 cost=231147 py=0.68s native=0.70s
+OK   C201R0.25.vrp seed=1 iters=1000 cost=15392 py=1.21s native=1.13s
+OK   C201R0.25.vrp seed=2 iters=1000 cost=15611 py=1.19s native=1.13s
+OK   RC208R0.5.vrp seed=1 iters=1000 cost=17166 py=1.45s native=1.41s
+OK   RC208R0.5.vrp seed=2 iters=1000 cost=17137 py=1.45s native=1.34s
+OK   R211R0.75.vrp seed=1 iters=1000 cost=12868 py=1.33s native=1.28s
+OK   R211R0.75.vrp seed=2 iters=1000 cost=12822 py=1.31s native=1.27s
 OK   OkSmallMultipleReloadDepots.txt seed=1 iters=1000 cost=7066 py=0.03s native=0.01s
 OK   OkSmallMultipleReloadDepots.txt seed=2 iters=1000 cost=7066 py=0.02s native=0.01s
 OK   OkSmallMultipleTrips.txt seed=1 iters=1000 cost=9155 py=0.03s native=0.02s
 OK   OkSmallMultipleTrips.txt seed=2 iters=1000 cost=9155 py=0.03s native=0.02s
 OK   OkSmallReleaseTimes.txt seed=1 iters=1000 cost=10764 py=0.02s native=0.01s
 OK   OkSmallReleaseTimes.txt seed=2 iters=1000 cost=10764 py=0.02s native=0.01s
-OK   PR01.vrp seed=1 iters=1000 cost=1655420 py=0.56s native=0.51s
-OK   PR01.vrp seed=2 iters=1000 cost=1655420 py=0.57s native=0.52s
-OK   PR02.vrp seed=1 iters=1000 cost=2958633 py=0.81s native=0.75s
-OK   PR02.vrp seed=2 iters=1000 cost=2945223 py=0.86s native=0.79s
-OK   PR05.vrp seed=1 iters=1000 cost=6194206 py=1.46s native=1.42s
-OK   PR05.vrp seed=2 iters=1000 cost=6170757 py=1.72s native=1.65s
-OK   PR12.vrp seed=1 iters=1000 cost=2566555 py=0.71s native=0.65s
-OK   PR12.vrp seed=2 iters=1000 cost=2547337 py=0.71s native=0.66s
-OK   PR01.vrp [open] seed=1 iters=1000 cost=1300240 py=0.58s native=0.53s
-OK   PR01.vrp [open] seed=2 iters=1000 cost=1301549 py=0.59s native=0.55s
-OK   PR05.vrp [open] seed=1 iters=1000 cost=4957530 py=1.46s native=1.39s
-OK   PR05.vrp [open] seed=2 iters=1000 cost=4954186 py=1.46s native=1.39s
+OK   PR01.vrp seed=1 iters=1000 cost=1655420 py=0.50s native=0.44s
+OK   PR01.vrp seed=2 iters=1000 cost=1655420 py=0.49s native=0.46s
+OK   PR02.vrp seed=1 iters=1000 cost=2958633 py=0.66s native=0.63s
+OK   PR02.vrp seed=2 iters=1000 cost=2945223 py=0.70s native=0.67s
+OK   PR05.vrp seed=1 iters=1000 cost=6194206 py=1.21s native=1.15s
+OK   PR05.vrp seed=2 iters=1000 cost=6170757 py=1.41s native=1.35s
+OK   PR12.vrp seed=1 iters=1000 cost=2566555 py=0.57s native=0.54s
+OK   PR12.vrp seed=2 iters=1000 cost=2547337 py=0.58s native=0.55s
+OK   PR01.vrp [open] seed=1 iters=1000 cost=1300240 py=0.51s native=0.47s
+OK   PR01.vrp [open] seed=2 iters=1000 cost=1301549 py=0.51s native=0.48s
+OK   PR05.vrp [open] seed=1 iters=1000 cost=4957530 py=1.19s native=1.13s
+OK   PR05.vrp [open] seed=2 iters=1000 cost=4954186 py=1.18s native=1.12s
 OK   M-n101-k10-C34-V4.vrp seed=1 iters=1000 cost=458 py=0.25s native=0.21s
-OK   M-n101-k10-C34-V4.vrp seed=2 iters=1000 cost=458 py=0.25s native=0.22s
-OK   M-n151-k12-C76-V6.vrp seed=1 iters=1000 cost=660 py=0.53s native=0.50s
-OK   M-n151-k12-C76-V6.vrp seed=2 iters=1000 cost=662 py=0.52s native=0.48s
-OK   G-n262-k25-C88-V9.vrp seed=1 iters=1000 cost=2528 py=0.48s native=0.45s
-OK   G-n262-k25-C88-V9.vrp seed=2 iters=1000 cost=2530 py=0.46s native=0.45s
-OK   L-560-C113-R5.vrp seed=1 iters=1000 cost=8681079 py=0.29s native=0.29s
-OK   L-560-C113-R5.vrp seed=2 iters=1000 cost=8545599 py=0.29s native=0.29s
-OK   M-n101-k10-C34-V4.vrp [open] seed=1 iters=1000 cost=312 py=0.24s native=0.21s
-OK   M-n101-k10-C34-V4.vrp [open] seed=2 iters=1000 cost=314 py=0.24s native=0.22s
-OK   M-n200-k16-C100-V8.vrp [open] seed=1 iters=1000 cost=678 py=0.77s native=0.72s
-OK   M-n200-k16-C100-V8.vrp [open] seed=2 iters=1000 cost=663 py=0.76s native=0.73s
+OK   M-n101-k10-C34-V4.vrp seed=2 iters=1000 cost=458 py=0.23s native=0.22s
+OK   M-n151-k12-C76-V6.vrp seed=1 iters=1000 cost=660 py=0.48s native=0.46s
+OK   M-n151-k12-C76-V6.vrp seed=2 iters=1000 cost=662 py=0.47s native=0.45s
+OK   G-n262-k25-C88-V9.vrp seed=1 iters=1000 cost=2528 py=0.44s native=0.42s
+OK   G-n262-k25-C88-V9.vrp seed=2 iters=1000 cost=2530 py=0.42s native=0.42s
+OK   L-560-C113-R5.vrp seed=1 iters=1000 cost=8681079 py=0.28s native=0.27s
+OK   L-560-C113-R5.vrp seed=2 iters=1000 cost=8545599 py=0.27s native=0.27s
+OK   M-n101-k10-C34-V4.vrp [open] seed=1 iters=1000 cost=312 py=0.23s native=0.20s
+OK   M-n101-k10-C34-V4.vrp [open] seed=2 iters=1000 cost=314 py=0.22s native=0.21s
+OK   M-n200-k16-C100-V8.vrp [open] seed=1 iters=1000 cost=678 py=0.66s native=0.64s
+OK   M-n200-k16-C100-V8.vrp [open] seed=2 iters=1000 cost=663 py=0.67s native=0.63s
 ```
 
 ## parity-wasm.log (last 40 lines)
@@ -268,19 +268,19 @@ OK   G-n262-k25-C88-V9.vrp.txt seed=2 iters=1000 cost=25149 routes=9
 
 ## bench-node.log (last 40 lines)
 ```
-PR11A 4.77s 4.72s 4.71s
-X-n401-k29 2.74s 2.73s 2.75s
-R1_10_1 2.99s 3.00s 3.03s
-X-n1001-k43 2.65s 2.60s 2.61s
+PR11A 4.49s 4.42s 4.43s
+X-n401-k29 2.58s 2.57s 2.57s
+R1_10_1 2.76s 2.78s 2.81s
+X-n1001-k43 2.44s 2.42s 2.41s
 ```
 
 ## bench-chrome.log (last 40 lines)
 ```
-[http 404] http://127.0.0.1:38355/favicon.ico
+[http 404] http://127.0.0.1:45767/favicon.ico
 [page] Failed to load resource: the server responded with a status of 404 (Not Found)
 Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36
-PR11A 4.93s 4.65s 4.64s
-X-n401-k29 2.69s 2.68s 2.68s
-R1_10_1 2.90s 2.97s 3.00s
-X-n1001-k43 2.60s 2.58s 2.62s
+PR11A 4.40s 4.28s 4.28s
+X-n401-k29 2.49s 2.51s 2.49s
+R1_10_1 2.68s 2.70s 2.71s
+X-n1001-k43 2.35s 2.33s 2.38s
 ```
