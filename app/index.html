@@ -39,7 +39,7 @@
           <div class="cards" id="exampleCards" role="radiogroup" aria-label="Examples"></div>
         </div>
         <div id="boxCsv" hidden>
-          <p class="small">A table with one row per location: <code>x, y, demand</code> and optionally <code>ready, due, service</code> (time window and service time) and <code>backhaul</code> (quantity the vehicle picks up at the customer). The <b>first row is the depot</b>. A header row with these names is recognised.</p>
+          <p class="small">A table with one row per location: <code>x, y, demand</code> and optionally <code>ready, due, service</code> (time window and service time), <code>backhaul</code> (quantity the vehicle picks up at the customer), <code>prize</code> (the customer is optional; the prize is the cost of leaving it out) and <code>release</code> (time from which the goods are at the depot). The <b>first row is the depot</b>. A header row with these names is recognised.</p>
           <label class="fld">File <input type="file" id="csvFile" accept=".csv,.txt,text/csv,text/plain"></label>
           <label class="fld">or paste <textarea id="csvText" rows="5" spellcheck="false" placeholder="x,y,demand&#10;0,0,0&#10;12,5,3&#10;7,18,2"></textarea></label>
           <div class="row">
@@ -53,9 +53,11 @@
             </select>
           </label>
           <label class="chk"><input type="checkbox" id="csvBackhaul" checked> Deliveries before pickups on a route (backhauls, only with a <code>backhaul</code> column). Untick it for simultaneous pickup and delivery: a customer may then have both a demand and a pickup quantity.</label>
+          <label class="chk"><input type="checkbox" id="csvReload"> A vehicle may return to the depot to reload and make several trips (the capacity holds per trip). Useful with a <code>release</code> column.</label>
           <button type="button" id="csvUse">Use this table</button>
         </div>
         <label class="chk"><input type="checkbox" id="openRoutes"> Open routes: vehicles do not return to the depot (OVRP)</label>
+        <p class="note" id="openNote" hidden></p>
         <label class="chk"><input type="checkbox" id="fleetFirst"> Fewer vehicles first: minimise the number of vehicles, then the distance</label>
         <label class="fld">Maximum number of vehicles (optional) <input type="number" id="maxVeh" min="1" step="1" placeholder="no limit"></label>
         <p class="note" id="maxVehNote" hidden></p>

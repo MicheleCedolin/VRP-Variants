@@ -107,6 +107,14 @@ EXAMPLES = [
      "distance plus the prizes of the customers that are not visited; the best-known value is the one listed with "
      "the instance.",
      "10.1007/s13676-013-0022-4", 245391),
+    ("C201R0.25", "{inst}/MTVRPTWR/C201R0.25.vrp", "dimacs", "MTVRPTWR",
+     "C201R0.25 (100 customers, several trips per vehicle, release times)",
+     "Multi-trip VRP with time windows and release dates instance of the PyVRP benchmark instances, from Yang, Y. "
+     "(2023), Transportation Science 57(1), 230-251, and Yang, Y. (2024), Operations Research. It is based on "
+     "Solomon's C201 with another number of vehicles and another capacity; a vehicle may return to the depot to "
+     "reload, and the release times were generated following Cattaruzza, D., Absi, N. and Feillet, D. (2016), "
+     "Transportation Science 50(2), 676-693. The best-known value is the one listed with the instance.",
+     "10.1287/trsc.2015.0608", 15006),
 ]
 
 MAX_VALUE = 1 << 44  # pyvrp.constants.MAX_VALUE, the distance PyVRP puts on the edges that break the VRPB order
@@ -141,7 +149,7 @@ def truncate(doc, first):
     else:
         assert first <= doc["nc"]
         doc["nc"] = first
-        for key in ("client", "delivery", "pickup", "prize"):
+        for key in ("client", "delivery", "pickup", "prize", "release"):
             if key in doc:
                 doc[key] = doc[key][:first]
         nl = doc["nd"] + first
@@ -207,6 +215,12 @@ def convert(spec, roots):
         # optional customers with prizes (PCVRPTW): PyVRP's reader makes a client with a prize optional and one without
         # required, which is the convention of the app (app/assets/model.js hasPrizes); the prizes are in distance units
         **({"prize": [int(c.prize) for c in data.clients()]} if any(c.prize or not c.required for c in data.clients()) else {}),
+        # release times: a trip that serves a customer cannot leave the depot before its release time (time units)
+        **({"release": [int(c.release_time) for c in data.clients()]} if any(c.release_time for c in data.clients()) else {}),
+        # several trips per vehicle: per vehicle type the maximum number of reloads and the depots a vehicle may return
+        # to in the middle of a route (app/assets/model.js hasReloads)
+        **({"vehicleReload": [[num(v.max_reloads), list(v.reload_depots)] for v in data.vehicle_types()]}
+           if any(v.reload_depots for v in data.vehicle_types()) else {}),
         "vehicleTypes": [[num(v.num_available), v.start_depot, v.end_depot, num(v.fixed_cost),
                           num(v.tw_early), num(v.tw_late), num(v.shift_duration), num(v.max_distance),
                           num(v.unit_distance_cost), num(v.unit_duration_cost)]

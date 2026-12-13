@@ -1,4 +1,5 @@
 // SVG drawing for the route map and the convergence chart (no dependencies).
+import { visitLocation } from "./model.js";
 const COL = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)", "var(--c7)"];
 const n1 = (v) => (+v).toFixed(1);
 export const fmt = (v) => (v === null || v === undefined ? "–" : Math.round(v).toLocaleString("en-US"));
@@ -29,7 +30,7 @@ export function drawMap(svg, doc, routes, open = false) {
   const used = new Set();
   let body = "";
   const centroids = routes.map((r) => {
-    const pts = r.visits.map((c) => P(doc.nd + c));
+    const pts = r.visits.map((c) => P(visitLocation(doc, c)));
     return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
   });
   const cx = centroids.reduce((s, c) => s + c[0], 0) / (centroids.length || 1);
@@ -38,10 +39,10 @@ export function drawMap(svg, doc, routes, open = false) {
 
   routes.forEach((r, k) => {
     const vt = doc.vehicleTypes[r.vehicleType];
-    const pts = [P(vt[1]), ...r.visits.map((c) => P(doc.nd + c)), ...(open ? [] : [P(vt[2])])];
+    const pts = [P(vt[1]), ...r.visits.map((c) => P(visitLocation(doc, c))), ...(open ? [] : [P(vt[2])])];
     const colour = COL[rank[k] % COL.length];
     body += `<polyline points="${pts.map((p) => n1(p[0]) + "," + n1(p[1])).join(" ")}" fill="none" style="stroke:${colour};stroke-width:2;opacity:.9" stroke-linejoin="round" stroke-linecap="round"/>`;
-    r.visits.forEach((c) => used.add(c));
+    r.visits.forEach((c) => { if (c >= 0) used.add(c); });
   });
 
   // Customers are dots; the pickup of a request is a triangle pointing up, its delivery a triangle pointing down.

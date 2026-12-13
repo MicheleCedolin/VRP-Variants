@@ -18,7 +18,8 @@ Browser-based solvers and a Learn guide for **vehicle routing problem (VRP) vari
 | 4 | Backhauls (VRPB) and pickup and delivery with time windows (PDPTW) | In the app: VRPB example X-n101-50-k13, PDPTW example lc101 (Li and Lim); the engine reproduces Python PyVRP on lc101, lr101, lrc101, lc201, lr201 and a 200-request instance |
 | 5 | Simultaneous pickup and delivery (VRPSPD) | In the app: tables with a demand and a pickup quantity per customer, and the example X-n101-k25-SPD (pickups generated here, not an instance of the literature, no best-known value); the engine reproduces Python PyVRP on it and on SmallVRPSPD |
 | 6 | Optional customers with prizes (PCVRPTW) | In the app: tables with a prize column, and the example C1_10_1 (1000 customers, best-known value of PyVRP/Instances); the engine reproduces Python PyVRP on C1_10_1, R2_10_5, RC1_10_3 and OkSmallPrizes |
-| 7 | Multiple trips and release times, site-dependent fleets, client groups | Not yet |
+| 7 | Multiple trips per vehicle and release times (MTVRPTWR) | In the app: tables with a release column and a box for reloading at the depot, and the example C201R0.25 (100 customers, 8 vehicles, best-known value of PyVRP/Instances); a visit to the depot in the middle of a route is shown as "depot". Open routes, fewer vehicles first and the exact solution are not offered for such instances. The engine reproduces Python PyVRP on C201R0.25, RC208R0.5, R211R0.75 and the small test instances with reload depots, multiple trips and release times |
+| 8 | Site-dependent fleets, client groups, latency | Not yet |
 
 Results produced by the WebAssembly port will be reported as results of VRP-Variants, not as results of PyVRP.
 

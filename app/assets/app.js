@@ -1,6 +1,6 @@
 // Main thread: instance selection, controls, the solving worker, live results.
 import "./offline.js";
-import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, canLimitFleet, limitFleetBlocker, limitFleet, minVehicles, splitFleetCost, fleetFirstCost, visitLabel, hasPrizes, uncollected, notVisited } from "./model.js";
+import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, canOpen, openBlocker, canLimitFleet, limitFleetBlocker, limitFleet, minVehicles, splitFleetCost, fleetFirstCost, visitLabel, hasPrizes, hasRelease, hasReloads, uncollected, notVisited } from "./model.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
 import { count } from "./count.js";
 import { checkExact, buildModel, writeLP } from "./exact.js";
@@ -40,6 +40,7 @@ function updateButtons() {
   $("solveBtn").disabled = !ready;
   $("stopBtn").disabled = !state.running;
   document.querySelectorAll(".card, #csvUse, #openRoutes, .seg:not(#showSeg) button").forEach((b) => { b.disabled = busy; });
+  $("openRoutes").disabled = busy || !(state.base && canOpen(state.base));
   $("fleetFirst").disabled = busy || !(state.base && canFleetFirst(state.base));
   $("maxVeh").disabled = busy || !(state.base && canLimitFleet(state.base));
   const eligible = Boolean(state.doc) && checkExact(state.doc).ok;
@@ -66,7 +67,11 @@ function setDoc(base) {
 // Best-known values of the standard problem do not apply to those variants, so they are dropped then.
 function refresh() {
   const base = state.base;
-  const open = $("openRoutes").checked;
+  const allowOpen = canOpen(base);
+  if (!allowOpen) $("openRoutes").checked = false;
+  $("openNote").hidden = allowOpen;
+  $("openNote").textContent = openBlocker(base);
+  const open = $("openRoutes").checked && allowOpen;
   const allowFleet = canFleetFirst(base);
   if (!allowFleet) $("fleetFirst").checked = false;
   $("fleetNote").hidden = allowFleet;
@@ -107,6 +112,8 @@ function refresh() {
       : fleetFirst ? "Best-known values do not apply when the number of vehicles is minimised first."
       : limited ? "Best-known values do not apply when the number of vehicles is limited."
       : "No best-known value is shown for this instance."),
+    ...(hasReloads(doc) ? [el("div", {}, `A vehicle may return to the depot to reload and make several trips: the capacity holds per trip${hasRelease(doc) ? ", and a trip cannot leave the depot before the release time of the customers it serves" : ""}.`)]
+      : hasRelease(doc) ? [el("div", {}, "A trip cannot leave the depot before the release time of the customers it serves.")] : []),
     ...(hasPrizes(doc) ? [el("div", {}, "The objective is the distance plus the prizes of the customers that are not visited: a customer is worth visiting when the detour costs less than its prize.")] : []),
   );
 
@@ -176,6 +183,7 @@ function useCsv() {
       vehicles: Number($("csvVeh").value) || 0,
       rounding: $("csvRound").value,
       backhaulFirst: $("csvBackhaul").checked,
+      reload: $("csvReload").checked,
       name: "Your table",
     });
     document.querySelectorAll(".card").forEach((c) => c.setAttribute("aria-checked", "false"));
@@ -290,8 +298,8 @@ function renderRoutes(res, figures = true) {
     return el("tr", {},
       el("td", {}, el("span", { className: "sw", style: `background:${colours[k]}` }), String(k + 1)),
       ...(multi ? [el("td", {}, String(r.vehicleType + 1))] : []),
-      el("td", {}, String(r.visits.length)),
-      el("td", {}, `${fmt(st.load)} / ${fmt(st.capacity)}`),
+      el("td", {}, String(r.visits.filter((c) => c >= 0).length)),
+      el("td", {}, st.trips > 1 ? `${fmt(st.load)} / ${fmt(st.capacity)} per trip (${st.trips} trips)` : `${fmt(st.load)} / ${fmt(st.capacity)}`),
       el("td", {}, scaled(st.dist, doc.scale)),
       visits);
   });
@@ -374,7 +382,7 @@ function download() {
     ...(hasPrizes(doc) ? { optionalCustomers: { notVisited: notVisited(doc, result.routes), prizesNotCollected: uncollected(doc, result.routes).prize,
                                                 note: "The objective is the distance plus the prizes of the customers that are not visited (in solver units)." } } : {}),
     note: "Costs are integers in the instance's solver units; divide by 'scale' for the usual units. 'customers' are numbered 1..n in instance order; with pickup-and-delivery requests, P3 is the pickup and D3 the delivery of request 3.",
-    routes: result.routes.map((r) => ({ vehicleType: r.vehicleType + 1, customers: r.visits.map((c) => (c < doc.nc ? c + 1 : visitLabel(doc, c))) })),
+    routes: result.routes.map((r) => ({ vehicleType: r.vehicleType + 1, customers: r.visits.map((c) => (c >= 0 && c < doc.nc ? c + 1 : visitLabel(doc, c))) })),
   };
   count("download-variants");
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));

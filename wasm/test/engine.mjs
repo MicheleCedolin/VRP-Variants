@@ -15,14 +15,16 @@ const { default: createVrpEngine } = await import(pathToFileURL(path.resolve(mod
 const M = await createVrpEngine();
 
 // ---- parse the plain-text instance (same format as native_solve.cpp)
-// first line: nd nc dims nvt [ns [nx]]  (ns = number of pickup-and-delivery requests, optional; nx = 2 when every
-// client row ends with prize and required)
+// first line: nd nc dims nvt [ns [nx [nvx]]]  (ns = number of pickup-and-delivery requests, optional; nx = 3 when every
+// client row ends with prize, required and release time; nvx = 2 when every vehicle type ends with the maximum number
+// of reloads and the reload depots)
 const text = readFileSync(instPath, "utf8");
 const eol = text.indexOf("\n");
 const head = text.slice(0, eol).split(/\s+/).filter(Boolean).map(Number);
 const [nd, nc, dims, nvt] = head;
 const ns = head[4] ?? 0;
 const nx = head[5] ?? 0;
+const nvx = head[6] ?? 0;
 const tok = text.slice(eol).split(/\s+/).filter(Boolean).map(BigInt);
 let at = 0;
 const nl = nd + nc + 2 * ns;
@@ -39,10 +41,11 @@ for (let i = 0; i < nc; i++) {
   pick.push(...take(dims));
   extra.push(...take(nx));
 }
-const vt = [], cap = [];
+const vt = [], cap = [], vx = [];
 for (let t = 0; t < nvt; t++) {
   vt.push(...take(10));
   cap.push(...take(dims));
+  vx.push(...take(nvx));
 }
 const ship = take(ns * (8 + dims));
 const dist = take(nl * nl), dur = take(nl * nl);
@@ -55,11 +58,11 @@ const putI64 = (arr) => {
   return ptr;
 };
 
-const ptrs = [x, y, depot, client, del, pick, ship, vt, cap, dist, dur, extra].map(putI64);
-const [px, py, pdepot, pclient, pdel, ppick, pship, pvt, pcap, pdist, pdur, pextra] = ptrs;
+const ptrs = [x, y, depot, client, del, pick, ship, vt, cap, dist, dur, extra, vx].map(putI64);
+const [px, py, pdepot, pclient, pdel, ppick, pship, pvt, pcap, pdist, pdur, pextra, pvx] = ptrs;
 
 const inst = M._pv_instance_create_x(nd, nc, ns, nl, dims, px, py, pdepot, pclient, pdel, ppick, nx ? pextra : 0, pship,
-                                     nvt, pvt, pcap, pdist, pdur);
+                                     nvt, pvt, nvx ? pvx : 0, pcap, pdist, pdur);
 if (!inst) {
   console.error("instance error:", M.UTF8ToString(M._pv_last_error()));
   process.exit(1);

@@ -12,8 +12,14 @@ const finite = (v) => v !== INF;
 export const numShipments = (doc) => doc.ns || 0;
 export const numLocations = (doc) => doc.nd + doc.nc + 2 * numShipments(doc);
 
-// Label of a route visit: the customer number, or P3 / D3 for the pickup / delivery of request 3.
+// Location of a route visit: a customer or request stop v >= 0 is at nd + v; a visit to depot d in the middle of a
+// route (the vehicle returns to reload) is written -1 - d and is at the location of the depot.
+export const visitLocation = (doc, v) => (v < 0 ? -1 - v : doc.nd + v);
+
+// Label of a route visit: the customer number, P3 / D3 for the pickup / delivery of request 3, or "depot" for a
+// return to the depot to reload.
 export function visitLabel(doc, v) {
+  if (v < 0) return doc.nd > 1 ? `depot ${-v}` : "depot";
   if (v < doc.nc) return String(v + 1);
   const k = v - doc.nc;
   return (k % 2 ? "D" : "P") + ((k >> 1) + 1);
@@ -50,15 +56,26 @@ export function buildMatrices(doc) {
 // has a fixed cost of its own (with fixed costs the order would only be approximate).
 // scripts/export_instance.py fleet_first() computes the same number for the Python parity tests.
 export function canFleetFirst(doc) {
-  return doc.vehicleTypes.every((v) => v[3] === 0) && !hasBackhaulRule(doc) && !hasPrizes(doc);
+  return doc.vehicleTypes.every((v) => v[3] === 0) && !hasBackhaulRule(doc) && !hasPrizes(doc) && !hasReloads(doc);
 }
 
 // Why "fewer vehicles first" is not offered, for the note under the box ("" when it is offered).
 export function fleetFirstBlocker(doc) {
   if (hasBackhaulRule(doc)) return "Not offered for this instance: the rule that deliveries come before pickups is built from very large distances, which would make the extra cost per vehicle too large for the search.";
   if (hasPrizes(doc)) return "Not offered for this instance: its customers are optional, so the objective also contains the prizes of the customers that are not visited, and the extra cost per vehicle could no longer be told apart from them.";
+  if (hasReloads(doc)) return "Not offered for this instance: its vehicles make several trips, and the extra cost per vehicle (larger than the cost of serving every customer on a route of its own) has not been checked for that case.";
   if (!doc.vehicleTypes.every((v) => v[3] === 0)) return "Not offered for this instance: its vehicles have fixed costs, which already weigh the fleet size against the distance.";
   return "";
+}
+
+// Open routes: a vehicle that makes several trips would return to the depot to reload at no cost, because every
+// distance back to the depot is 0 then, so the option is not offered for such instances.
+export function canOpen(doc) {
+  return !hasReloads(doc);
+}
+
+export function openBlocker(doc) {
+  return canOpen(doc) ? "" : "Not offered for this instance: its vehicles make several trips, and with open routes every return to the depot, also to reload, would cost nothing.";
 }
 
 // A hard limit on the number of vehicles. It is the vehicle count of PyVRP's vehicle type, with no extra cost per
@@ -82,7 +99,8 @@ export function limitFleet(doc, k) {
 // Fewest vehicles that the load alone needs: per load dimension the total delivery, and the total pickup, over the
 // capacity, rounded up. 0 when this cannot be said (pickup and delivery requests, an unlimited capacity).
 export function minVehicles(doc) {
-  if (numShipments(doc) || !canLimitFleet(doc) || hasPrizes(doc)) return 0; // optional customers: no load bound
+  // optional customers, or several trips per vehicle: the load gives no bound
+  if (numShipments(doc) || !canLimitFleet(doc) || hasPrizes(doc) || hasReloads(doc)) return 0;
   let lb = 1;
   for (let d = 0; d < doc.dims; d++) {
     const cap = doc.capacity[0][d];
@@ -130,6 +148,19 @@ export const BACKHAUL_BLOCK = 2 ** 44; // pyvrp.constants.MAX_VALUE
 
 export function hasBackhaulRule(doc) {
   return Boolean(doc.matrices && doc.matrices.backhaul);
+}
+
+// Release times: the goods of a customer are only available at the depot from its release time on, so a trip that
+// serves the customer cannot leave the depot earlier. doc.release[c] is in the units of the times (times the scale).
+export function hasRelease(doc) {
+  return Boolean(doc) && Array.isArray(doc.release) && doc.release.some((r) => r > 0);
+}
+
+// Several trips per vehicle: doc.vehicleReload[t] = [maximum number of reloads ("inf": unlimited), [depots to which
+// vehicles of type t may return in the middle of a route]], one entry per vehicle type. On such a return the vehicle
+// unloads its pickups and loads the deliveries of its next trip, so the capacity holds per trip.
+export function hasReloads(doc) {
+  return Boolean(doc) && Array.isArray(doc.vehicleReload) && doc.vehicleReload.some((r) => r[1].length > 0);
 }
 
 // Optional customers with prizes (PCVRPTW; PyVRP: a client with a prize is optional, one without is required). The
@@ -217,8 +248,17 @@ export function docToArrays(doc) {
     vt: types.flat().map(big),
     cap: doc.capacity.flat().map(big),
     dist: dist.map(big), dur: dur.map(big),
-    // per customer: prize, required (0 for a customer with a prize); empty when no customer is optional
-    extra: hasPrizes(doc) ? doc.prize.flatMap((p) => [p, p > 0 ? 0 : 1]).map(big) : [],
+    // per customer: prize, required (0 for a customer with a prize), release time; empty when none of them is used
+    extra: hasPrizes(doc) || hasRelease(doc)
+      ? Array.from({ length: nc }, (_, c) => {
+        const p = doc.prize ? doc.prize[c] : 0;
+        return [p, p > 0 ? 0 : 1, doc.release ? doc.release[c] : 0];
+      }).flat().map(big)
+      : [],
+    // per vehicle type: maximum number of reloads, the reload depots as a bit mask; empty when no vehicle reloads
+    vx: hasReloads(doc)
+      ? doc.vehicleReload.flatMap(([max, depots]) => [big(max), depots.reduce((m, d) => m | (1n << BigInt(d)), 0n)])
+      : [],
   };
 }
 
@@ -235,6 +275,8 @@ export function features(doc) {
   else if (doc.pickup.some((p, i) => p.some((v) => v > 0) && doc.delivery[i].some((v) => v > 0))) tags.push("simultaneous pickup and delivery");
   else if (doc.pickup.some((p) => p.some((v) => v > 0))) tags.push("pickups");
   if (hasPrizes(doc)) tags.push("optional customers with prizes");
+  if (hasRelease(doc)) tags.push("release times");
+  if (hasReloads(doc)) tags.push("several trips per vehicle");
   if (doc.vehicleTypes.some((v) => v[3] !== 0)) tags.push("fixed vehicle costs");
   if (doc.open) tags.push("open routes");
   if (doc.fleetFirst) tags.push("fewer vehicles first");
@@ -244,7 +286,7 @@ export function features(doc) {
 
 // A CSV table (x, y, demand [, ready, due, service]); the first data row is the depot.
 // Header names are recognised when present; otherwise the order above is used.
-export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFirst = true }) {
+export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFirst = true, reload = false }) {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
   if (lines.length < 3) throw new Error("The table needs a depot row and at least two customers.");
   if (lines.length > 1501) throw new Error("At most 1500 customers are supported in this version.");
@@ -252,7 +294,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
 
   const sep = [";", "\t", ","].find((s) => lines[0].includes(s)) ?? ",";
   const rows = lines.map((l) => l.split(sep).map((c) => c.trim()));
-  let col = { x: 0, y: 1, demand: 2, ready: 3, due: 4, service: 5, backhaul: -1, prize: -1 };
+  let col = { x: 0, y: 1, demand: 2, ready: 3, due: 4, service: 5, backhaul: -1, prize: -1, release: -1 };
   if (rows[0].some((c) => c !== "" && Number.isNaN(Number(c)))) {
     const head = rows.shift().map((c) => c.toLowerCase());
     const find = (...names) => head.findIndex((h) => names.includes(h));
@@ -264,6 +306,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
       service: find("service", "service_time", "service_duration"),
       backhaul: find("backhaul", "pickup", "pick_up"),
       prize: find("prize", "prizes", "profit", "reward"),
+      release: find("release", "release_time", "release_date"),
     };
     if (col.x < 0 || col.y < 0 || col.demand < 0)
       throw new Error("The header must contain x, y and demand columns.");
@@ -278,7 +321,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
   const opt = (r, k, dflt) => (k >= 0 && r[k] !== undefined && r[k] !== "" ? Number(r[k]) : dflt);
   const t = (v) => (v === INF ? INF : Math.trunc(v * scale));
 
-  const x = [], y = [], client = [], delivery = [], pickup = [], prize = [];
+  const x = [], y = [], client = [], delivery = [], pickup = [], prize = [], release = [];
   let depot = null;
   rows.forEach((r, i) => {
     const line = i + 1;
@@ -304,6 +347,9 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
       const pz = opt(r, col.prize, 0);
       if (Number.isNaN(pz) || pz < 0) throw new Error(`Row ${line}: the prize must be a number that is not negative.`);
       prize.push(t(pz));
+      const rl = opt(r, col.release, 0);
+      if (Number.isNaN(rl) || rl < 0) throw new Error(`Row ${line}: the release time must be a number that is not negative.`);
+      release.push(t(rl));
     }
   });
 
@@ -321,8 +367,10 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
     bks: null, nd: 1, nc, dims: 1, x, y,
     depot: [depot], client, delivery, pickup,
     ...(prize.some((p) => p > 0) ? { prize } : {}),
+    ...(release.some((r) => r > 0) ? { release } : {}),
     vehicleTypes: [[fleet, 0, 0, 0, depot[0], depot[1], INF, INF, 1, 0]],
     capacity: [[Math.round(capacity)]],
+    ...(reload ? { vehicleReload: [[INF, [0]]] } : {}),
     matrices: { formula: "euclid", round: rounding === "dimacs" ? "dimacs" : "round", ...(rule ? { backhaul: true } : {}) },
   };
 }
@@ -331,21 +379,27 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
 export function routeStats(doc, route, matrices) {
   const n = numLocations(doc);
   const vt = doc.vehicleTypes[route.vehicleType];
-  const stops = [vt[1], ...route.visits.map((c) => doc.nd + c), vt[2]];
+  const stops = [vt[1], ...route.visits.map((v) => visitLocation(doc, v)), vt[2]];
   let dist = 0;
   for (let k = 0; k + 1 < stops.length; k++) dist += matrices.dist[stops[k] * n + stops[k + 1]];
-  const pickup = route.visits.reduce((s, c) => s + (c < doc.nc ? doc.pickup[c][0] : 0), 0);
+  const pickup = route.visits.reduce((s, c) => s + (c >= 0 && c < doc.nc ? doc.pickup[c][0] : 0), 0);
   // Load: the goods on board, at most. The vehicle leaves with all deliveries of its customers; a customer takes
-  // delivery out and brings pickup in; a request is on board between its pickup and its delivery.
-  let onboard = route.visits.reduce((s, c) => s + (c < doc.nc ? doc.delivery[c][0] : 0), 0);
-  let load = onboard;
-  for (const c of route.visits) {
-    if (c < doc.nc) onboard += doc.pickup[c][0] - doc.delivery[c][0];
-    else {
-      const amount = doc.shipments[(c - doc.nc) >> 1][6];
-      onboard += (c - doc.nc) % 2 ? -amount : amount;
-    }
+  // delivery out and brings pickup in; a request is on board between its pickup and its delivery. A return to the
+  // depot to reload starts a new trip, so the load is the largest over the trips (the capacity holds per trip).
+  let load = 0;
+  const trips = [[]];
+  for (const c of route.visits) (c < 0 ? trips.push([]) : trips[trips.length - 1].push(c));
+  for (const trip of trips) {
+    let onboard = trip.reduce((s, c) => s + (c < doc.nc ? doc.delivery[c][0] : 0), 0);
     load = Math.max(load, onboard);
+    for (const c of trip) {
+      if (c < doc.nc) onboard += doc.pickup[c][0] - doc.delivery[c][0];
+      else {
+        const amount = doc.shipments[(c - doc.nc) >> 1][6];
+        onboard += (c - doc.nc) % 2 ? -amount : amount;
+      }
+      load = Math.max(load, onboard);
+    }
   }
-  return { dist, load, pickup, capacity: doc.capacity[route.vehicleType][0] };
+  return { dist, load, pickup, capacity: doc.capacity[route.vehicleType][0], trips: trips.length };
 }

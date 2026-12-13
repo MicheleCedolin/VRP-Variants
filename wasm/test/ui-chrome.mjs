@@ -117,9 +117,24 @@ try {
     const ex = index[i];
     if (ex.truncated) continue;   // small sub-instances for the exact solver: see ui-exact.mjs
     const exp = expected[ex.id + ":open"];
-    if (!exp) { fail(`no expected open-route result for ${ex.id}`); continue; }
     await (await page.$$(".card"))[i].click();
     await page.waitForFunction(`document.querySelectorAll('.card')[${i}].getAttribute('aria-checked') === 'true' && document.getElementById('solveBtn').disabled === false`, { timeout: 10000 });
+    if (!exp) {
+      // no expected result: the option must not be offered (several trips per vehicle: box disabled, unticked, note shown)
+      const pr = [];
+      if (!(await page.$eval("#openRoutes", (e) => e.disabled))) pr.push("open-routes box not disabled");
+      if (!(await page.$eval("#openNote", (e) => !e.hidden))) pr.push("note missing");
+      if (await page.$eval("#openRoutes", (e) => e.checked)) pr.push("box still ticked");
+      report.cases.push({ id: ex.id + " [open]", problems: pr });
+      if (pr.length) fail(`${ex.id} [open]: no expected open-route result and ${pr.join("; ")}`);
+      else ok(`${ex.id} [open]: option not offered (box disabled, note shown)`);
+      continue;
+    }
+    // an example before this one that does not offer the option clears the tick, so tick again
+    if (!(await page.$eval("#openRoutes", (e) => e.checked))) {
+      await page.click("#openRoutes");
+      await page.waitForFunction("/open routes/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
+    }
     const info = await text("#instInfo");
     const infoProblems = [];
     if (!/open routes/.test(info)) infoProblems.push("open routes tag missing");
@@ -149,7 +164,7 @@ try {
     else ok(`${ex.id} [open]: objective ${got.cost}, ${got.routes} routes (equals native, no return leg drawn)`);
     if (ex.id === "RC208") await page.screenshot({ path: path.join(outDir, "ui-RC208-open.png") });
   }
-  await page.click("#openRoutes");
+  await page.$eval("#openRoutes", (e) => { if (e.checked) e.click(); });
   await setVal("#maxIter", "");
 
   // ---- 1c. fewer vehicles first (tick box), closed and open: the page shows the objective without the extra
@@ -338,6 +353,40 @@ try {
     report.cases.push({ id: "csv-prize", routes: rows.length, objective, dist, lost, problems });
     if (problems.length) fail("csv-prize: " + problems.join("; "));
     else ok(`csv-prize: 5 of 6 customers served, objective ${objective} = distance ${dist} + prize ${lost}`);
+  }
+
+  // ---- 2e. several trips per vehicle and release times: a table with a release column, one vehicle that holds one
+  // customer at a time, so it has to return to the depot between the customers; the capacity must hold per trip
+  {
+    const problems = [];
+    await page.click('.seg button[data-src="csv"]');
+    await setVal("#csvText", ["x,y,demand,release", "0,0,0,0", "10,0,6,0", "0,10,6,0", "-10,0,6,20", "0,-10,6,0"].join("\n"));
+    await setVal("#csvCap", 10);
+    await setVal("#csvVeh", 1);
+    await page.$eval("#csvReload", (e) => { if (!e.checked) e.click(); });
+    await page.click("#csvUse");
+    await page.waitForFunction("!document.getElementById('instInfo').hidden && /4 customers/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
+    const chips = await page.$$eval(".chip", (els) => els.map((e) => e.textContent));
+    if (!chips.includes("several trips per vehicle") || !chips.includes("release times")) problems.push(`chips: ${chips.join(", ")}`);
+    if (!/several trips/.test(await text("#instInfo"))) problems.push("explanation of the trips missing");
+    await setVal("#maxIter", 300);
+    await page.click("#solveBtn");
+    await finish();
+    const rows = await page.$$eval("#routesTable tbody tr", (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
+    if (await page.evaluate(() => document.body.dataset.state) !== "done") problems.push("not solved");
+    if (rows.length !== 1) problems.push(`routes: ${rows.length}`);
+    else {
+      const stops = rows[0][rows[0].length - 1].split("→").map((x) => x.trim());
+      const customers = stops.filter((x) => /^\d+$/.test(x)).map(Number).sort((a, b) => a - b);
+      if (JSON.stringify(customers) !== "[1,2,3,4]") problems.push(`customers served: ${customers.join(",")}`);
+      if (stops.filter((x) => x === "depot").length !== 3) problems.push(`returns to the depot: ${stops.join(" ")}`);
+      if (!/per trip \(4 trips\)/.test(rows[0][rows[0].length - 3])) problems.push(`load cell: ${rows[0][rows[0].length - 3]}`);
+      if (!/^6 \/ 10/.test(rows[0][rows[0].length - 3])) problems.push(`load per trip: ${rows[0][rows[0].length - 3]}`);
+    }
+    await page.$eval("#csvReload", (e) => { if (e.checked) e.click(); });
+    report.cases.push({ id: "csv-reload", routes: rows.length, problems });
+    if (problems.length) fail("csv-reload: " + problems.join("; "));
+    else ok("csv-reload: 4 customers served on one vehicle in 4 trips, load per trip within capacity");
   }
 
   // ---- 3. stop button: ends quickly, keeps the best solution

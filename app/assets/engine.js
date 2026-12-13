@@ -24,9 +24,10 @@ export function createInstance(M, doc) {
     return ptr;
   };
   const a = [p.x, p.y, p.depot, p.client, p.del, p.pick, p.ship, p.vt, p.cap, p.dist, p.dur].map(put);
-  // optional customers with prizes need the extended constructor; every other instance keeps the original one
-  const inst = p.extra.length
-    ? M._pv_instance_create_x(p.nd, p.nc, p.ns, p.nl, p.dims, a[0], a[1], a[2], a[3], a[4], a[5], put(p.extra), a[6], p.nvt, a[7], a[8], a[9], a[10])
+  // optional customers with prizes, release times and reloading at depots need the extended constructor; every other
+  // instance keeps the original one
+  const inst = p.extra.length || p.vx.length
+    ? M._pv_instance_create_x(p.nd, p.nc, p.ns, p.nl, p.dims, a[0], a[1], a[2], a[3], a[4], a[5], p.extra.length ? put(p.extra) : 0, a[6], p.nvt, a[7], p.vx.length ? put(p.vx) : 0, a[8], a[9], a[10])
     : M._pv_instance_create_pd(p.nd, p.nc, p.ns, p.nl, p.dims, a[0], a[1], a[2], a[3], a[4], a[5], a[6], p.nvt, a[7], a[8], a[9], a[10]);
   for (const ptr of ptrs) M._free(ptr);
   if (!inst) throw new Error("The instance was rejected: " + lastError(M));

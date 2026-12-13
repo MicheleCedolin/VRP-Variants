@@ -93,26 +93,36 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
     assert sorted(order) == list(range(data.num_locations)), "locations are not a permutation"
     locs = data.locations()
 
-    # optional clients with prizes: every client row ends with prize and required (header field 6 = 2)
-    prized = any(c.prize or not c.required for c in data.clients())
-    lines = [f"{nd} {nc} {dims} {data.num_vehicle_types} {ns}" + (" 2" if prized else "")]
+    # Optional clients with prizes and release times: every client row ends with prize, required and release time
+    # (header field 6 = 3). Reloading at depots: every vehicle type row ends with the maximum number of reloads and a
+    # bit mask of the reload depots (header field 7 = 2). See PV_CL_EXTRA and PV_VTX_FIELDS in pyvrp_engine.h.
+    int64_max = 2**63 - 1
+    if nd > 63:
+        raise ValueError("reload depots are a bit mask: at most 63 depots")
+    extra = any(c.prize or not c.required or c.release_time for c in data.clients())
+    reloads = any(v.reload_depots for v in data.vehicle_types())
+    head = f"{nd} {nc} {dims} {data.num_vehicle_types} {ns}"
+    if extra or reloads:
+        head += " 3" if extra else " 0"
+    if reloads:
+        head += " 2"
+    lines = [head]
     for k in order:
         lines.append(f"{round(locs[k].x)} {round(locs[k].y)}")
     for depot in data.depots():
         lines.append(f"{depot.tw_early} {depot.tw_late} {depot.service_duration}")
 
     for c in data.clients():
-        if c.release_time or c.group is not None:
-            raise ValueError("release times and client groups are not supported")
+        if c.group is not None:
+            raise ValueError("client groups are not supported")
         row = [c.service_duration, c.tw_early, c.tw_late, *c.delivery, *c.pickup]
-        if prized:
-            row += [c.prize, int(c.required)]
+        if extra:
+            row += [c.prize, int(c.required), c.release_time]
         lines.append(" ".join(map(str, row)))
 
     for v in data.vehicle_types():
         if (
-            v.reload_depots
-            or v.max_overtime
+            v.max_overtime
             or v.unit_overtime_cost
             or v.profile != 0
             or v.start_late != v.tw_late
@@ -131,6 +141,8 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
             v.unit_duration_cost,
             *v.capacity,
         ]
+        if reloads:
+            row += [min(v.max_reloads, int64_max), sum(1 << d for d in v.reload_depots)]
         lines.append(" ".join(map(str, row)))
 
     for k, sh in enumerate(ships):

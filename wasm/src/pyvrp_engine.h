@@ -9,8 +9,10 @@
 // Index conventions
 //   * Locations are ordered: depots first (0 .. numDepots-1), then clients.
 //   * Client i (0-based) sits at location numDepots + i.
-//   * Routes are returned as 0-based visit indices (depots are implicit): the client index, or for shipments
-//     numClients + 2 s (pickup of shipment s) and numClients + 2 s + 1 (its delivery).
+//   * Routes are returned as visit indices (the start and end depot of a route are implicit): the 0-based client
+//     index, or for shipments numClients + 2 s (pickup of shipment s) and numClients + 2 s + 1 (its delivery).
+//     A visit to a depot in the middle of a route (the vehicle returns to reload, see PV_VTX_FIELDS) is the negative
+//     number -1 - d for depot d.
 #ifndef VRPV_ENGINE_H
 #define VRPV_ENGINE_H
 
@@ -84,12 +86,21 @@ PvInstance *pv_instance_create_pd(int32_t numDepots,
 
 // Number of int64 fields per client in `clientExtra` of pv_instance_create_x():
 //   0 prize (cost of leaving the client unvisited)   1 required (1: must be visited, 0: optional)
+//   2 release time (a trip that serves the client cannot leave the depot before it)
 // A client with required = 0 may be left out of every route; the solution cost then includes its prize
 // (cost = distance + fixed vehicle costs + prizes of the clients that are not visited), as in PyVRP.
-#define PV_CL_EXTRA 2
+#define PV_CL_EXTRA 3
 
-// Same as pv_instance_create_pd, with per-client extras (optional clients with prizes).
-//   clientExtra      : numClients * PV_CL_EXTRA values (NULL: every client required, no prizes)
+// Number of int64 fields per vehicle type in `vehicleExtra` of pv_instance_create_x():
+//   0 maxReloads (INT64_MAX: unlimited)   1 reloadDepots: bit d set = the vehicle may return to depot d in the middle
+//   of a route, to unload its pickups and load the deliveries of the next trip (several trips per vehicle).
+//   A vehicle type with no bit set makes one trip.
+#define PV_VTX_FIELDS 2
+
+// Same as pv_instance_create_pd, with per-client extras (optional clients with prizes, release times) and per-vehicle
+// extras (reloading at depots).
+//   clientExtra      : numClients * PV_CL_EXTRA values (NULL: every client required, no prizes, no release times)
+//   vehicleExtra     : numVehicleTypes * PV_VTX_FIELDS values (NULL: one trip per vehicle)
 PvInstance *pv_instance_create_x(int32_t numDepots,
                                  int32_t numClients,
                                  int32_t numShipments,
@@ -105,6 +116,7 @@ PvInstance *pv_instance_create_x(int32_t numDepots,
                                  int64_t const *shipmentData,
                                  int32_t numVehicleTypes,
                                  int64_t const *vehicleTypes,
+                                 int64_t const *vehicleExtra,
                                  int64_t const *capacity,
                                  int64_t const *dist,
                                  int64_t const *dur);

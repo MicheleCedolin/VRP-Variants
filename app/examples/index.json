@@ -200,5 +200,20 @@
   "file": "C1_10_1.json",
   "bytes": 42648,
   "matrices": "formula"
+ },
+ {
+  "id": "C201R0.25",
+  "name": "C201R0.25 (100 customers, several trips per vehicle, release times)",
+  "variant": "MTVRPTWR",
+  "reference": "Multi-trip VRP with time windows and release dates instance of the PyVRP benchmark instances, from Yang, Y. (2023), Transportation Science 57(1), 230-251, and Yang, Y. (2024), Operations Research. It is based on Solomon's C201 with another number of vehicles and another capacity; a vehicle may return to the depot to reload, and the release times were generated following Cattaruzza, D., Absi, N. and Feillet, D. (2016), Transportation Science 50(2), 676-693. The best-known value is the one listed with the instance.",
+  "doi": "10.1287/trsc.2015.0608",
+  "scale": 10,
+  "bks": 15006,
+  "clients": 100,
+  "depots": 1,
+  "vehicleTypes": 1,
+  "file": "C201R0.25.json",
+  "bytes": 5063,
+  "matrices": "formula"
  }
 ]

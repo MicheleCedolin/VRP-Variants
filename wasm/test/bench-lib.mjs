@@ -4,13 +4,15 @@
 // excludes instance creation, exactly like the native "runtime" field.
 
 export function parseInstance(text) {
-  // first line: nd nc dims nvt [ns [nx]]  (ns = number of pickup-and-delivery requests, optional; nx = 2: prize and
-  // required at the end of every client row)
+  // first line: nd nc dims nvt [ns [nx [nvx]]]  (ns = number of pickup-and-delivery requests, optional; nx = 3: prize,
+  // required and release time at the end of every client row; nvx = 2: maximum number of reloads and reload depots at
+  // the end of every vehicle type)
   const eol = text.indexOf("\n");
   const head = text.slice(0, eol).split(/\s+/).filter(Boolean).map(Number);
   const [nd, nc, dims, nvt] = head;
   const ns = head[4] ?? 0;
   const nx = head[5] ?? 0;
+  const nvx = head[6] ?? 0;
   const tok = text.slice(eol).split(/\s+/).filter(Boolean).map(BigInt);
   let at = 0;
   const take = (n) => { const a = tok.slice(at, at + n); at += n; return a; };
@@ -20,12 +22,12 @@ export function parseInstance(text) {
   const depot = take(3 * nd);
   const client = [], del = [], pick = [], extra = [];
   for (let i = 0; i < nc; i++) { client.push(...take(3)); del.push(...take(dims)); pick.push(...take(dims)); extra.push(...take(nx)); }
-  const vt = [], cap = [];
-  for (let t = 0; t < nvt; t++) { vt.push(...take(10)); cap.push(...take(dims)); }
+  const vt = [], cap = [], vx = [];
+  for (let t = 0; t < nvt; t++) { vt.push(...take(10)); cap.push(...take(dims)); vx.push(...take(nvx)); }
   const ship = take(ns * (8 + dims));
   const dist = take(nl * nl), dur = take(nl * nl);
   return { nd, nc, ns, nl, dims, nvt, x: xy.map((p) => p[0]), y: xy.map((p) => p[1]),
-           depot, client, del, pick, extra, ship, vt, cap, dist, dur };
+           depot, client, del, pick, extra, ship, vt, vx, cap, dist, dur };
 }
 
 export function createInstance(M, p) {
@@ -36,10 +38,10 @@ export function createInstance(M, p) {
     ptrs.push(ptr);
     return ptr;
   };
-  const a = [p.x, p.y, p.depot, p.client, p.del, p.pick, p.ship, p.vt, p.cap, p.dist, p.dur, p.extra].map(put);
-  const inst = p.extra.length
-    ? M._pv_instance_create_x(p.nd, p.nc, p.ns, p.nl, p.dims, a[0], a[1], a[2], a[3], a[4], a[5], a[11], a[6],
-                              p.nvt, a[7], a[8], a[9], a[10])
+  const a = [p.x, p.y, p.depot, p.client, p.del, p.pick, p.ship, p.vt, p.cap, p.dist, p.dur, p.extra, p.vx].map(put);
+  const inst = p.extra.length || p.vx.length
+    ? M._pv_instance_create_x(p.nd, p.nc, p.ns, p.nl, p.dims, a[0], a[1], a[2], a[3], a[4], a[5],
+                              p.extra.length ? a[11] : 0, a[6], p.nvt, a[7], p.vx.length ? a[12] : 0, a[8], a[9], a[10])
     : M._pv_instance_create_pd(p.nd, p.nc, p.ns, p.nl, p.dims, a[0], a[1], a[2], a[3], a[4], a[5], a[6],
                                p.nvt, a[7], a[8], a[9], a[10]);
   if (!inst) throw new Error("instance error: " + M.UTF8ToString(M._pv_last_error()));

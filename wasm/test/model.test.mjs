@@ -154,8 +154,8 @@ console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine
   const dd = m.csvToDoc(t, { capacity: 10, vehicles: 2, rounding: "dimacs", name: "t" });
   assert.deepEqual(dd.prize, [0, 70, 25]);
   assert.ok(m.features(d).includes("optional customers with prizes"));
-  // engine arrays: prize and required per customer (a customer with a prize is not required)
-  assert.deepEqual(m.docToArrays(d).extra, [0n, 1n, 7n, 0n, 2n, 0n]);
+  // engine arrays: prize, required and release time per customer (a customer with a prize is not required)
+  assert.deepEqual(m.docToArrays(d).extra, [0n, 1n, 0n, 7n, 0n, 0n, 2n, 0n, 0n]);
   // without a prize column, or with all prizes zero, nothing changes: no extras, no tag
   const plain = m.csvToDoc("x,y,demand\n0,0,0\n5,0,2\n0,5,3\n", { capacity: 10, vehicles: 2, rounding: "round", name: "t" });
   assert.ok(!m.hasPrizes(plain) && plain.prize === undefined);
@@ -181,8 +181,69 @@ console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine
   assert.equal(pc.prize.length, pc.nc);
   assert.ok(pc.prize.every((p) => p > 0));
   const ex = m.docToArrays(pc).extra;
-  assert.equal(ex.length, 2 * pc.nc);
-  assert.ok(ex.every((v, i) => (i % 2 === 0 ? v > 0n : v === 0n)));
+  assert.equal(ex.length, 3 * pc.nc);
+  assert.ok(ex.every((v, i) => (i % 3 === 0 ? v > 0n : v === 0n)));
   assert.ok(!m.canFleetFirst(pc));
   console.log("OK   optional customers with prizes: tables, engine arrays, unvisited customers, fleet rules, exact model refused");
+}
+
+// ---- release times and several trips per vehicle (MTVRPTWR): tables, engine arrays, trips in a route, what is not offered
+{
+  const exact = await import(pathToFileURL(path.join(app, "assets/exact.js")).href);
+  // a release column gives the time from which the goods of a customer are at the depot (times the scale)
+  const t = "x,y,demand,release\n0,0,0,0\n4,0,4,0\n0,3,3,12.5\n3,3,1,0\n";
+  const d = m.csvToDoc(t, { capacity: 5, vehicles: 2, rounding: "dimacs", name: "t", reload: true });
+  assert.deepEqual(d.release, [0, 125, 0]);
+  assert.ok(m.hasRelease(d) && m.hasReloads(d));
+  assert.deepEqual(d.vehicleReload, [["inf", [0]]]);
+  assert.ok(m.features(d).includes("release times") && m.features(d).includes("several trips per vehicle"));
+  // engine arrays: prize, required, release time per customer; maximum reloads and reload depot mask per vehicle type
+  const a = m.docToArrays(d);
+  assert.deepEqual(a.extra, [0n, 1n, 0n, 0n, 1n, 125n, 0n, 1n, 0n]);
+  assert.deepEqual(a.vx, [m.INT64_MAX, 1n]);
+  // a reload depot is a bit of the mask, a finite number of reloads is passed on
+  const two = { ...d, nd: 2, vehicleReload: [[3, [1]]] };
+  assert.deepEqual(m.docToArrays({ ...d, vehicleReload: [[3, [0, 2]]] }).vx, [3n, 5n]);
+  assert.equal(two.vehicleReload[0][0], 3);
+  // without release column or reloading nothing changes: no extras, no vehicle extras, no tags
+  const plain = m.csvToDoc("x,y,demand\n0,0,0\n5,0,2\n0,5,3\n", { capacity: 10, vehicles: 2, rounding: "round", name: "t" });
+  assert.ok(!m.hasRelease(plain) && !m.hasReloads(plain) && plain.release === undefined && plain.vehicleReload === undefined);
+  assert.deepEqual(m.docToArrays(plain).extra, []);
+  assert.deepEqual(m.docToArrays(plain).vx, []);
+  assert.throws(() => m.csvToDoc("x,y,demand,release\n0,0,0,0\n5,0,2,-1\n0,5,3,0\n", { capacity: 10, vehicles: 2, rounding: "round" }), /release/);
+  // a route with a return to the depot: the capacity holds per trip, so the load is the largest over the trips
+  const mats = m.buildMatrices(d);
+  const st = m.routeStats(d, { vehicleType: 0, visits: [0, -1, 1, 2] }, mats);
+  assert.equal(st.trips, 2);
+  assert.equal(st.load, 4);
+  assert.equal(m.routeStats(d, { vehicleType: 0, visits: [1, 2] }, mats).trips, 1);
+  assert.equal(m.visitLabel(d, -1), "depot");
+  assert.equal(m.visitLocation(d, -1), 0);
+  assert.equal(m.visitLocation(d, 2), d.nd + 2);
+  // the distance goes through the depot: depot -> 1 -> depot -> 2 -> 3 -> depot
+  const dist = (i, j) => mats.dist[i * m.numLocations(d) + j];
+  assert.equal(st.dist, dist(0, 1) + dist(1, 0) + dist(0, 2) + dist(2, 3) + dist(3, 0));
+  // the load gives no lower bound on the fleet when a vehicle can make several trips
+  assert.equal(m.minVehicles(d), 0);
+  // open routes would make every return to the depot free, and the extra cost per vehicle was not checked for trips
+  assert.ok(!m.canOpen(d) && /several trips/.test(m.openBlocker(d)));
+  assert.ok(!m.canFleetFirst(d) && /several trips/.test(m.fleetFirstBlocker(d)));
+  assert.ok(m.canOpen(plain) && m.openBlocker(plain) === "" && m.canFleetFirst(plain));
+  // the exact model covers neither
+  assert.equal(exact.checkExact(d).ok, false);
+  assert.match(exact.checkExact(d).reason, /elease|trips/);
+  assert.equal(exact.checkExact({ ...d, vehicleReload: undefined }).ok, false);
+  assert.match(exact.checkExact({ ...d, vehicleReload: undefined }).reason, /elease/);
+  // the map and the table skip the depot visit of a route; customers that no route visits are still found
+  assert.deepEqual(m.notVisited({ ...d, prize: [0, 5, 5] }, [{ vehicleType: 0, visits: [0, -1, 2] }]), [2]);
+  // the bundled example
+  const mt = JSON.parse(await readFile(path.join(app, "examples/C201R0.25.json"), "utf8"));
+  assert.equal(mt.release.length, mt.nc);
+  assert.ok(mt.release.some((r) => r > 0));
+  assert.deepEqual(mt.vehicleReload, [["inf", [0]]]);
+  const mx = m.docToArrays(mt);
+  assert.equal(mx.extra.length, 3 * mt.nc);
+  assert.deepEqual(mx.vx, [m.INT64_MAX, 1n]);
+  assert.equal(m.minVehicles(mt), 0);
+  console.log("OK   release times and several trips per vehicle: tables, engine arrays, trips in a route, exact model refused");
 }

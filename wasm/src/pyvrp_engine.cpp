@@ -405,6 +405,7 @@ struct PvSession
         for (auto const &route : best->routes())
         {
             std::vector<int32_t> visits;
+            size_t pos = 0;
             for (auto const &activity : route)
             {
                 auto const idx = static_cast<int32_t>(activity.idx());
@@ -414,6 +415,10 @@ struct PvSession
                     visits.push_back(numClients + 2 * idx);
                 else if (activity.isDelivery())
                     visits.push_back(numClients + 2 * idx + 1);
+                else if (activity.isDepot() && pos != 0 && pos + 1 != route.schedule().size())
+                    visits.push_back(-1 - idx);  // a depot in the middle of the route: reload (see the header)
+
+                ++pos;
             }
 
             res->routes.push_back(std::move(visits));
@@ -442,6 +447,7 @@ PvInstance *buildInstance(int32_t numDepots,
                           int64_t const *shipmentData,
                           int32_t numVehicleTypes,
                           int64_t const *vehicleTypes,
+                          int64_t const *vehicleExtra,
                           int64_t const *capacity,
                           int64_t const *dist,
                           int64_t const *dur)
@@ -473,9 +479,10 @@ PvInstance *buildInstance(int32_t numDepots,
             pick.emplace_back(pickup ? pickup[i * dims + d] : 0);
         }
 
-        // Optional clients: prize = cost of not visiting, required = 0 (see PV_CL_EXTRA in the header).
+        // Optional clients (prize = cost of not visiting, required = 0) and release times (see PV_CL_EXTRA).
         Cost const prize = clientExtra ? Cost(clientExtra[PV_CL_EXTRA * i + 0]) : Cost(0);
         bool const required = clientExtra ? clientExtra[PV_CL_EXTRA * i + 1] != 0 : true;
+        Duration const release = clientExtra ? Duration(clientExtra[PV_CL_EXTRA * i + 2]) : Duration(0);
 
         clients.emplace_back(nd + i,
                              del,
@@ -483,7 +490,7 @@ PvInstance *buildInstance(int32_t numDepots,
                              Duration(clientData[3 * i + 0]),
                              Duration(clientData[3 * i + 1]),
                              Duration(clientData[3 * i + 2]),
-                             Duration(0),  // release time
+                             release,
                              prize,
                              required);
     }
@@ -496,6 +503,20 @@ PvInstance *buildInstance(int32_t numDepots,
         for (size_t d = 0; d != dims; ++d)
             cap.emplace_back(capacity[t * dims + d]);
 
+        // Reloading at depots (see PV_VTX_FIELDS): the vehicle may return to these depots in the middle of a route.
+        std::vector<size_t> reloadDepots;
+        size_t maxReloads = std::numeric_limits<size_t>::max();
+        if (vehicleExtra)
+        {
+            auto const *g = vehicleExtra + t * PV_VTX_FIELDS;
+            if (g[0] != std::numeric_limits<int64_t>::max())
+                maxReloads = static_cast<size_t>(g[0]);
+
+            for (size_t d = 0; d != nd && d != 63; ++d)
+                if ((g[1] >> d) & 1)
+                    reloadDepots.push_back(d);
+        }
+
         vehTypes.emplace_back(static_cast<size_t>(f[0]),
                               cap,
                               static_cast<size_t>(f[1]),
@@ -506,7 +527,12 @@ PvInstance *buildInstance(int32_t numDepots,
                               Duration(f[6]),
                               Distance(f[7]),
                               Cost(f[8]),
-                              Cost(f[9]));
+                              Cost(f[9]),
+                              0,             // profile
+                              std::nullopt,  // start late
+                              std::vector<Load>{},
+                              reloadDepots,
+                              maxReloads);
     }
 
     std::vector<Distance> distValues;
@@ -581,7 +607,8 @@ PvInstance *pv_instance_create(int32_t numDepots,
 try
 {
     return buildInstance(numDepots, numClients, 0, numDepots + numClients, numDims, x, y, depotData, clientData,
-                         delivery, pickup, nullptr, nullptr, numVehicleTypes, vehicleTypes, capacity, dist, dur);
+                         delivery, pickup, nullptr, nullptr, numVehicleTypes, vehicleTypes, nullptr, capacity, dist,
+                         dur);
 }
 catch (std::exception const &e)
 {
@@ -614,7 +641,8 @@ PvInstance *pv_instance_create_pd(int32_t numDepots,
 try
 {
     return buildInstance(numDepots, numClients, numShipments, numLocations, numDims, x, y, depotData, clientData,
-                         delivery, pickup, nullptr, shipmentData, numVehicleTypes, vehicleTypes, capacity, dist, dur);
+                         delivery, pickup, nullptr, shipmentData, numVehicleTypes, vehicleTypes, nullptr, capacity,
+                         dist, dur);
 }
 catch (std::exception const &e)
 {
@@ -642,14 +670,15 @@ PvInstance *pv_instance_create_x(int32_t numDepots,
                                  int64_t const *shipmentData,
                                  int32_t numVehicleTypes,
                                  int64_t const *vehicleTypes,
+                                 int64_t const *vehicleExtra,
                                  int64_t const *capacity,
                                  int64_t const *dist,
                                  int64_t const *dur)
 try
 {
     return buildInstance(numDepots, numClients, numShipments, numLocations, numDims, x, y, depotData, clientData,
-                         delivery, pickup, clientExtra, shipmentData, numVehicleTypes, vehicleTypes, capacity, dist,
-                         dur);
+                         delivery, pickup, clientExtra, shipmentData, numVehicleTypes, vehicleTypes, vehicleExtra,
+                         capacity, dist, dur);
 }
 catch (std::exception const &e)
 {

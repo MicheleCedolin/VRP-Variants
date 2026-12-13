@@ -31,6 +31,8 @@ run X-n101-50-k13 "$TESTS/X-n101-50-k13.vrp" round closed open
 run lc101 "$INST/PDPTW/Li100/lc101.vrp" exact closed open fleet open+fleet
 # optional customers with prizes (the objective is the distance plus the prizes of the customers left out)
 run C1_10_1 "$INST/PCVRPTW/C1_10_1.vrp" dimacs closed open
+# several trips per vehicle (reloading at the depot) and release times; open routes and fewer vehicles first are not offered
+run C201R0.25 "$INST/MTVRPTWR/C201R0.25.vrp" dimacs closed
 # simultaneous pickup and delivery: the pickups are derived by export_instance.spd_pickups (seed 1), as in the example
 XFLAGS=spd run X-n101-k25-SPD "$INST/CVRP/X-n101-k25.vrp" round closed open fleet open+fleet
 exit "$fail"

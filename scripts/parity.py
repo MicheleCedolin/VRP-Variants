@@ -36,13 +36,23 @@ def run_python(data, seed, iters):
     t = time.perf_counter()
     res = solve(data, stop=MaxIterations(iters), seed=seed, display=False)
     elapsed = time.perf_counter() - t
-    # visits are numbered as the engine does: client c is c, pickup of shipment s is nc + 2 s, its delivery nc + 2 s + 1
+    # Visits are numbered as the engine does: client c is c, pickup of shipment s is nc + 2 s, its delivery nc + 2 s + 1,
+    # and a depot d in the middle of a route (a reload) is -1 - d. The start and the end of a route are left out.
     nc = data.num_clients
-    routes = [
-        [a.idx if a.is_client() else nc + 2 * a.idx + int(a.is_delivery())
-         for a in r.schedule() if a.is_client() or a.is_pickup() or a.is_delivery()]
-        for r in res.best.routes()
-    ]
+
+    def visits(route):
+        sched = route.schedule()
+        out = []
+        for pos, a in enumerate(sched):
+            if a.is_client():
+                out.append(a.idx)
+            elif a.is_pickup() or a.is_delivery():
+                out.append(nc + 2 * a.idx + int(a.is_delivery()))
+            elif 0 < pos < len(sched) - 1:
+                out.append(-1 - a.idx)
+        return out
+
+    routes = [visits(r) for r in res.best.routes()]
     trace = [
         (d.current_cost, int(d.current_feas), d.candidate_cost,
          int(d.candidate_feas), d.best_cost, int(d.best_feas))
