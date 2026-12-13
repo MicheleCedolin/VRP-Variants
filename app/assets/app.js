@@ -3,6 +3,7 @@ import "./offline.js";
 import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, splitFleetCost, fleetFirstCost, visitLabel } from "./model.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
 import { count } from "./count.js";
+import { checkExact, buildModel, writeLP } from "./exact.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -14,6 +15,7 @@ const el = (tag, props = {}, ...kids) => {
 const state = {
   base: null, doc: null, matrices: null, examples: [], engineReady: false, running: false,
   worker: null, points: [], result: null, run: null,
+  exact: { worker: null, running: false, last: null, best: null, final: null, show: "heur", t0: 0 },
 };
 
 // ---------- number formatting in the instance's own units ----------
@@ -33,11 +35,17 @@ const announce = (text) => { $("announce").textContent = text; };
 function setState(name) { document.body.dataset.state = name; }
 
 function updateButtons() {
-  const ready = state.engineReady && state.doc && !state.running;
+  const busy = state.running || state.exact.running;
+  const ready = state.engineReady && state.doc && !busy;
   $("solveBtn").disabled = !ready;
   $("stopBtn").disabled = !state.running;
-  document.querySelectorAll(".card, #csvUse, .seg button, #openRoutes").forEach((b) => { b.disabled = state.running; });
-  $("fleetFirst").disabled = state.running || !(state.base && canFleetFirst(state.base));
+  document.querySelectorAll(".card, #csvUse, #openRoutes, .seg:not(#showSeg) button").forEach((b) => { b.disabled = busy; });
+  $("fleetFirst").disabled = busy || !(state.base && canFleetFirst(state.base));
+  const eligible = Boolean(state.doc) && checkExact(state.doc).ok;
+  $("exactBtn").disabled = !(eligible && !busy);
+  $("exactStop").disabled = !state.exact.running;
+  $("exactTime").disabled = $("exactStart").disabled = state.exact.running;
+  $("lpBtn").disabled = !eligible;
 }
 
 // ---------- instance ----------
@@ -90,6 +98,7 @@ function refresh() {
   }
 
   resetResults();
+  resetExact();
   drawMap($("map"), doc, [], doc.open);
   drawChart($("chart"), [], null, 1);
   updateButtons();
@@ -239,10 +248,12 @@ function drawChartNow(elapsed) {
   if (doc.fleetFirst && pts.length) $("chart").setAttribute("aria-label", "Distance of the best solution over time; it can rise when a vehicle is saved");
 }
 
-function renderRoutes(res) {
+function renderRoutes(res, figures = true) {
   const { doc, matrices } = state;
-  $("fDist").textContent = scaled(res.distance, doc.scale);
-  $("fRoutes").textContent = String(res.routes.length);
+  if (figures) {
+    $("fDist").textContent = scaled(res.distance, doc.scale);
+    $("fRoutes").textContent = String(res.routes.length);
+  }
   const colours = drawMap($("map"), doc, res.routes, doc.open);
 
   const multi = doc.vehicleTypes.length > 1;
@@ -260,6 +271,7 @@ function renderRoutes(res) {
   });
   $("routesTable").replaceChildren(el("thead", {}, head), el("tbody", {}, ...rows));
   $("routesBox").hidden = !rows.length;
+  $("routesBox").querySelector("summary").textContent = figures ? "Routes" : "Routes (exact solution)";
 }
 
 function finish(msg) {
@@ -276,6 +288,11 @@ function finish(msg) {
   state.run.final = { cost: msg.cost, iterations: msg.iteration, elapsed: msg.elapsed, stopped: !!msg.stopped };
   setState(res.feasible ? "done" : "infeasible");
   if (res.feasible) count("solved-variants");
+  if (state.exact.final) {
+    const cmp = compareText(state.exact.final);
+    $("exactCompare").hidden = !cmp;
+    $("exactCompare").textContent = cmp;
+  }
   updateButtons();
 }
 
@@ -301,6 +318,7 @@ function solve() {
   state.result = null;
   state.run = { seed, timeLimit, maxIterations };
   resetResults();
+  setShowUI("heur");
   drawMap($("map"), state.doc, [], state.doc.open);
   drawChartNow(0);
   state.running = true;
@@ -339,12 +357,175 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// ---------- exact solution (HiGHS) ----------
+const gapText = (g) => (g === null || g === undefined ? "–" : (100 * g).toFixed(g < 0.001 && g > 0 ? 3 : 2) + " %");
+const statusText = { optimal: "Optimal", "time limit": "Time limit", infeasible: "No solution exists", stopped: "Stopped" };
+
+function resetExact() {
+  const X = state.exact, doc = state.doc;
+  X.last = X.best = X.final = null;
+  for (const id of ["xCost", "xLb", "xGap", "xStatus", "xNodes", "xTime"]) $(id).textContent = "–";
+  $("exactStatus").textContent = "";
+  $("exactCompare").hidden = true;
+  $("showSeg").hidden = true;
+  $("exactStatus").classList.remove("err");
+  setShowUI("heur");
+  const chk = doc ? checkExact(doc) : { ok: false, reason: "" };
+  $("exactPanel").hidden = !doc;
+  $("exactBlock").hidden = chk.ok;
+  $("exactBlock").textContent = chk.ok ? "" : "The exact model is not available for this instance. " + chk.reason;
+  $("exactBody").hidden = !chk.ok;
+}
+
+function setShowUI(which) {
+  state.exact.show = which;
+  document.querySelectorAll("#showSeg button").forEach((b) => { const on = b.dataset.show === which; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+}
+
+function showMapOf(which) {
+  const X = state.exact, { doc } = state;
+  setShowUI(which);
+  if (which === "exact" && X.best) { drawMap($("map"), doc, X.best.routes, doc.open); renderRoutes({ routes: X.best.routes }, false); }
+  else if (state.result) { renderRoutes(state.result); }
+  else { drawMap($("map"), doc, [], doc.open); $("routesBox").hidden = true; }
+}
+
+function showExactFigures(p, final) {
+  const { doc } = state, X = state.exact;
+  const best = X.best ? X.best.cost : null;
+  const ub = best !== null ? best : (p && isFinite(p.ub) ? p.ub : null);
+  const lb = p && p.lb !== null && isFinite(p.lb) ? p.lb : null;
+  $("xCost").textContent = ub === null ? "–" : scaled(ub, doc.scale);
+  $("xLb").textContent = lb === null ? "–" : scaled(lb, doc.scale);
+  $("xGap").textContent = ub !== null && lb !== null && ub > 0 ? gapText(Math.max(0, (ub - lb) / ub)) : "–";
+  $("xNodes").textContent = p && p.nodes !== undefined ? fmt(p.nodes) : "–";
+  $("xTime").textContent = p && p.seconds !== undefined ? sec(p.seconds) : "–";
+  if (!final) $("xStatus").textContent = "Running";
+}
+
+function compareText(final) {
+  const { doc } = state, heur = state.result && state.result.feasible ? state.result.cost : null;
+  if (heur === null || !final.routes) return "";
+  const f = (v) => scaled(v, doc.scale);
+  if (final.proven) {
+    const g = (heur - final.cost) / final.cost;
+    return heur <= final.cost
+      ? `PyVRP found ${f(heur)}; the optimum is ${f(final.cost)}. PyVRP's solution is optimal.`
+      : `PyVRP found ${f(heur)}; the optimum is ${f(final.cost)}. PyVRP is ${(100 * g).toFixed(2)} % above the optimum.`;
+  }
+  const lb = final.lb;
+  return lb ? `PyVRP found ${f(heur)}. The lower bound is ${f(lb)}, so PyVRP is at most ${(100 * Math.max(0, (heur - lb) / lb)).toFixed(2)} % above the optimum.` : "";
+}
+
+function startExactWorker() {
+  const w = new Worker("assets/exact-worker.js", { type: "module" });
+  w.onmessage = (ev) => onExactMsg(ev.data);
+  w.onerror = (ev) => {
+    ev.preventDefault();
+    endExact("The exact solver could not be started. Your browser may not support WebAssembly in workers.", true);
+  };
+  state.exact.worker = w;
+}
+
+function runExact() {
+  const X = state.exact, { doc } = state;
+  if (!doc || X.running || state.running || !checkExact(doc).ok) return;
+  const seconds = readNumber("exactTime", { min: 1, max: 600, dflt: 60 });
+  $("exactTime").value = seconds;
+  const r = state.result;
+  const start = $("exactStart").checked && r && r.feasible && r.routes.length ? r.routes : null;
+  resetExact();
+  X.running = true;
+  X.t0 = performance.now();
+  $("exactStatus").textContent = "Loading the solver…";
+  updateButtons();
+  count("exact-variants");
+  if (!X.worker) startExactWorker();
+  X.worker.postMessage({ type: "solve", doc, seconds, start });
+}
+
+function onExactMsg(msg) {
+  const X = state.exact, { doc } = state;
+  if (msg.type === "started") {
+    $("exactStatus").textContent = "Solving…";
+  } else if (msg.type === "progress") {
+    X.last = msg;
+    showExactFigures(msg, false);
+    $("exactStatus").textContent = `Solving… ${sec(msg.seconds)} · ${fmt(msg.nodes)} nodes`;
+  } else if (msg.type === "incumbent") {
+    if (!X.best || msg.cost < X.best.cost) {
+      X.best = { routes: msg.routes, cost: msg.cost };
+      $("showSeg").hidden = false;
+      showExactFigures(X.last, false);
+    }
+  } else if (msg.type === "done") {
+    X.running = false;
+    X.final = msg;
+    if (msg.routes) X.best = { routes: msg.routes, cost: msg.cost };
+    showExactFigures({ lb: msg.lb, ub: msg.cost === null ? Infinity : msg.cost, nodes: msg.nodes, seconds: msg.seconds }, true);
+    $("xStatus").textContent = statusText[msg.status] || msg.status;
+    if (msg.proven) $("xGap").textContent = "0 %";
+    const text = msg.proven ? `Optimal objective ${scaled(msg.cost, doc.scale)}, proven in ${sec(msg.seconds)}.`
+      : msg.status === "infeasible" ? "No solution exists with the given vehicles, capacity and time windows."
+      : msg.routes ? `Time limit reached. Best objective ${scaled(msg.cost, doc.scale)}, lower bound ${scaled(msg.lb, doc.scale)}, gap ${gapText(msg.gap)}.`
+      : "Time limit reached without a feasible solution.";
+    $("exactStatus").textContent = text;
+    announce(text);
+    const cmp = compareText(msg);
+    $("exactCompare").hidden = !cmp;
+    $("exactCompare").textContent = cmp;
+    $("showSeg").hidden = !X.best;
+    if (X.best) showMapOf("exact");
+    updateButtons();
+  } else if (msg.type === "error") {
+    endExact(msg.message, true);
+  }
+}
+
+// The worker is ended: after "Stop" (it cannot be interrupted any other way), or after an error.
+function endExact(text, error = false, stopped = false) {
+  const X = state.exact, { doc } = state;
+  if (X.worker) { X.worker.terminate(); X.worker = null; }
+  X.running = false;
+  const last = X.last;
+  if (stopped) {
+    $("xStatus").textContent = "Stopped";
+    if (last) $("xTime").textContent = sec((performance.now() - X.t0) / 1000);
+    const lb = last && isFinite(last.lb) ? last.lb : null;
+    $("exactStatus").textContent = X.best ? `Stopped. Best objective ${scaled(X.best.cost, doc.scale)}${lb !== null ? `, lower bound ${scaled(lb, doc.scale)}` : ""}.` : "Stopped.";
+    $("showSeg").hidden = !X.best;
+    if (X.best) showMapOf("exact");
+  } else {
+    $("exactStatus").textContent = text;
+    $("exactStatus").classList.toggle("err", error);
+    $("xStatus").textContent = "Error";
+  }
+  updateButtons();
+}
+
+function downloadLP() {
+  const { doc, matrices } = state;
+  if (!checkExact(doc).ok) return;
+  const lp = writeLP(buildModel(doc, matrices));
+  count("model-variants");
+  const url = URL.createObjectURL(new Blob([lp], { type: "text/plain" }));
+  const a = el("a", { href: url, download: `${doc.id}${doc.open ? "-open" : ""}-model.lp` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // ---------- start ----------
 count(location.pathname, true);
 initInstanceSource();
 $("solveBtn").addEventListener("click", solve);
 $("stopBtn").addEventListener("click", () => { if (state.running) state.worker.postMessage({ type: "stop" }); });
 $("dlBtn").addEventListener("click", download);
+$("exactBtn").addEventListener("click", runExact);
+$("exactStop").addEventListener("click", () => { if (state.exact.running) endExact("", false, true); });
+$("lpBtn").addEventListener("click", downloadLP);
+document.querySelectorAll("#showSeg button").forEach((b) => b.addEventListener("click", () => showMapOf(b.dataset.show)));
 updateButtons();
 startWorker();
 initExamples();

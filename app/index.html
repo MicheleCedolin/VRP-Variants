@@ -100,6 +100,37 @@
           <div class="tablewrap"><table id="routesTable"></table></div>
         </details>
       </section>
+
+      <section class="panel" id="exactPanel" aria-labelledby="h-exact" hidden>
+        <h2 id="h-exact">4 · Exact solution</h2>
+        <p class="small">A mixed-integer model of the problem, solved by <a href="https://highs.dev">HiGHS</a> in your browser. It proves the optimum, or gives a lower bound and the gap to it. It is meant for small instances; <a href="learn.html#exact">the model is written out on the Learn page</a>.</p>
+        <p class="note" id="exactBlock" hidden></p>
+        <div id="exactBody">
+          <div class="row">
+            <label class="fld">Time limit (s) <input type="number" id="exactTime" min="1" max="600" step="1" value="60"></label>
+          </div>
+          <label class="chk"><input type="checkbox" id="exactStart" checked> Start from the PyVRP solution, if there is one</label>
+          <div class="row">
+            <button type="button" id="exactBtn" class="primary" disabled>Solve exactly</button>
+            <button type="button" id="exactStop" class="secondary" disabled>Stop</button>
+            <button type="button" id="lpBtn" class="secondary">Download the model (.lp)</button>
+          </div>
+          <p class="status" id="exactStatus" aria-live="off"></p>
+          <dl class="figs" id="exactFigs">
+            <div><dt>Objective</dt><dd id="xCost">–</dd></div>
+            <div><dt>Lower bound</dt><dd id="xLb">–</dd></div>
+            <div><dt>Gap</dt><dd id="xGap">–</dd></div>
+            <div><dt>Status</dt><dd id="xStatus">–</dd></div>
+            <div><dt>Search nodes</dt><dd id="xNodes">–</dd></div>
+            <div><dt>Time</dt><dd id="xTime">–</dd></div>
+          </dl>
+          <p class="note" id="exactCompare" hidden></p>
+          <div class="seg" id="showSeg" role="group" aria-label="Routes shown on the map" hidden>
+            <button type="button" class="on" data-show="heur" aria-pressed="true">Map: PyVRP</button>
+            <button type="button" data-show="exact" aria-pressed="false">Map: exact</button>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 

@@ -21,6 +21,8 @@ on:
       - "scripts/export_examples.py"
       - "scripts/ci_app_parity.sh"
       - "scripts/make_sw.py"
+      - "scripts/check_exact_lp.py"
+      - "scripts/check_exact_vs_pyvrp.py"
       - "PYVRP_PIN"
       - ".github/workflows/wasm-build.yml"
   workflow_dispatch:
@@ -144,6 +146,25 @@ jobs:
           node wasm/test/sw.test.mjs app 2>&1 | tee -a build/count-test.log
           CHROME_PATH="$(command -v google-chrome)" node wasm/test/ui-chrome.mjs app build/app-expected.json build/ui 2>&1 | tee build/ui-test.log
 
+      - name: Exact solution (HiGHS) against enumeration, native HiGHS and PyVRP
+        run: |
+          set -o pipefail
+          # the model of app/assets/exact.js (VRPTW, PDPTW) in Node with the WebAssembly HiGHS of the page:
+          # equal to brute-force enumeration on random small instances; its LP files solved by the native HiGHS
+          node wasm/test/exact.test.mjs app --long --lp-dir=build/lp 2>&1 | tee build/exact-test.log
+          .venv/bin/python -m pip install highspy 2>&1 | tail -1
+          .venv/bin/python -I scripts/check_exact_lp.py build/lp 2>&1 | tee -a build/exact-test.log
+          # PyVRP's heuristic never beats the optimum (Solomon 25-customer problems: 191.3, 617.1, 461.1 as proved by Kohl et al. 1999)
+          for spec in "C101-25 1913" "R101-25 6171" "RC101-25 4611" "lc101-25 360239"; do
+            set -- $spec
+            .venv/bin/python -I scripts/check_exact_vs_pyvrp.py app/examples/$1.json 25 $2 5 2>&1 | tee -a build/exact-test.log
+          done
+
+      - name: Exact solution card in headless Chrome
+        run: |
+          set -o pipefail
+          CHROME_PATH="$(command -v google-chrome)" node wasm/test/ui-exact.mjs app build/ui 2>&1 | tee build/ui-exact-test.log
+
       - name: Assemble site
         if: github.ref == 'refs/heads/main'
         run: |
@@ -211,6 +232,12 @@ jobs:
             tail -n 30 build/ui-test.log 2>/dev/null || echo "(missing)"
             echo '```'
             echo
+            echo "## exact solution (HiGHS)"
+            echo '```'
+            tail -n 40 build/exact-test.log 2>/dev/null || echo "(missing)"
+            tail -n 20 build/ui-exact-test.log 2>/dev/null || echo "(missing)"
+            echo '```'
+            echo
             echo "## speed: native vs WASM (same seed and iterations; median of 3 runs, first run in brackets)"
             cat build/bench.md 2>/dev/null || echo "(missing)"
             for f in native.log wasm.log smoke-test.log parity-native.log parity-wasm.log bench-node.log bench-chrome.log; do
@@ -242,7 +269,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/build/report.md" reports/latest.md
           # latest engine build and UI screenshots, for looking at the app locally
           cp "$GITHUB_WORKSPACE"/build/wasm/vrp_engine.mjs "$GITHUB_WORKSPACE"/build/wasm/vrp_engine.wasm artifacts/ 2>/dev/null || true
-          cp "$GITHUB_WORKSPACE"/build/ui/*.png "$GITHUB_WORKSPACE"/build/ui/ui-report.json reports/ui/ 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE"/build/ui/*.png "$GITHUB_WORKSPACE"/build/ui/ui-report.json "$GITHUB_WORKSPACE"/build/ui/ui-exact-report.json reports/ui/ 2>/dev/null || true
           git add reports artifacts
           git commit -q -m "wasm-build report #${{ github.run_number }}"
           for i in 1 2 3; do

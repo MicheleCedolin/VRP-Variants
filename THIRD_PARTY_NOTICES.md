@@ -31,3 +31,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+## HiGHS (exact solution of small instances)
+
+The "Exact solution" card runs **HiGHS**, a solver for linear and mixed-integer programs, in your browser, in the build of the npm package **highs** (highs-js, version 1.16.0, by Ophir Lovasoa) in `app/assets/highs/` (`highs.mjs` is its `highs.js` with the last line changed to an ES module export, `highs.wasm` is unchanged). HiGHS is distributed under the MIT License; the licence text of the package is in `app/assets/highs/LICENSE`.
+
+HiGHS: https://highs.dev. If you use results from the exact solver, please also cite: Huangfu, Q. and Hall, J. A. J. (2018). Parallelizing the dual revised simplex method. Mathematical Programming Computation 10(1), 119-142. https://doi.org/10.1007/s12532-017-0130-5

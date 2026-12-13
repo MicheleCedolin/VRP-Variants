@@ -13,7 +13,7 @@ Browser-based solvers and a Learn guide for **vehicle routing problem (VRP) vari
 | Order | Variant | Open benchmarks (PyVRP/Instances) |
 |---|---|---|
 | 1 | Open VRP (OVRP) | In the app (open routes, with an option for the usual hierarchical objective: fewer vehicles first, then distance); literature comparison below |
-| 2 | VRPTW and MDVRPTW | Solomon, Gehring-Homberger, MDVRPTW |
+| 2 | VRPTW and MDVRPTW | Solomon, Gehring-Homberger, MDVRPTW; exact solution of small VRPTW and PDPTW instances in the app (HiGHS) |
 | 3 | Heterogeneous fleet (HFVRP) | HFVRP |
 | 4 | Backhauls (VRPB) and pickup and delivery with time windows (PDPTW) | In the app: VRPB example X-n101-50-k13, PDPTW example lc101 (Li and Lim); the engine reproduces Python PyVRP on lc101, lr101, lrc101, lc201, lr201 and a 200-request instance |
 | 5 | Simultaneous pickup and delivery, optional clients, prizes | Not yet |
@@ -31,6 +31,18 @@ python3 -I scripts/parity.py --native build/native/native_solve \
 ```
 
 `scripts/parity.py` compares, per instance and seed, the per-iteration trace (current, candidate and best penalised cost and feasibility, as in PyVRP's `Statistics`) and the final solution. The exporter (`scripts/export_instance.py`) refuses instances with features the engine does not support yet (optional clients and shipments, release times, groups, reload depots, several routing profiles), so a comparison never silently covers a different problem.
+
+## Exact solution of small instances (VRPTW and PDPTW)
+
+The "Exact solution" card of the app solves a mixed-integer model of the VRPTW (two-index vehicle-flow formulation of Kallehauge et al. 2005) or of the PDPTW (PDPTW1 of Ropke, Cordeau and Laporte 2007, with the precedence inequalities replaced by a flow of one unit from every pickup to its delivery) with [HiGHS](https://highs.dev) in the browser, for up to 50 customers or 25 requests. It shows the lower bound and the gap, can start from the PyVRP solution and writes the model as an LP file. The formulas and the checks are on the Learn page (section "Exact solution"); the code is `app/assets/exact.js`.
+
+```bash
+node wasm/test/exact.test.mjs app --long --lp-dir=build/lp   # brute-force enumeration vs the model, 64 random instances
+pip install highspy && python3 scripts/check_exact_lp.py build/lp   # the same LP files with the native HiGHS
+python3 -I scripts/check_exact_vs_pyvrp.py app/examples/lc101.json 25 360239   # exact optimum vs PyVRP's heuristic
+```
+
+Optima of Solomon's 25-customer problems, as in the examples `C101-25`, `R101-25` and `RC101-25`: 191.3 (3 vehicles), 617.1 (8) and 461.1 (4), equal to Kohl et al. (1999). Of 19 such problems, 17 were proved optimal within 60 s and equal to the published optimum; RC202.25 reached the published value without proof and C204.25 did not (table in `docs/exact-validation.md`, `scripts/solomon25_table.py`). The whole `lc101` (53 requests) is solved to optimality in about 10 s with HiGHS in Node: 828.937, the best known value (the app limits the card to 25 requests). HiGHS is MIT-licensed, see `THIRD_PARTY_NOTICES.md`.
 
 ## OVRP against the literature (work in progress)
 

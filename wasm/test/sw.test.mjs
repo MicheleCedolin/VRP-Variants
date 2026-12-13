@@ -12,7 +12,7 @@ const files = JSON.parse(/const FILES = (\[[\s\S]*?\]);/.exec(src)[1]);
 const version = /const CACHE = "vrp-variants-([0-9a-f]{12})"/.exec(src)?.[1];
 assert.ok(version, "cache name with a content hash");
 assert.equal(files[0], "./");
-for (const must of ["index.html", "learn.html", "privacy.html", "assets/app.js", "assets/model.js", "assets/worker.js", "assets/offline.js", "examples/index.json", "assets/engine/vrp_engine.wasm", "assets/engine/vrp_engine.mjs"]) {
+for (const must of ["index.html", "learn.html", "privacy.html", "assets/app.js", "assets/model.js", "assets/worker.js", "assets/offline.js", "examples/index.json", "assets/engine/vrp_engine.wasm", "assets/engine/vrp_engine.mjs", "assets/exact.js", "assets/exact-worker.js", "assets/highs/highs.mjs", "assets/highs/highs.wasm", "examples/C101-25.json", "examples/lc101-25.json"]) {
   assert.ok(files.includes(must), `${must} is precached`);
 }
 assert.ok(!files.includes("sw.js"), "the worker does not cache itself");

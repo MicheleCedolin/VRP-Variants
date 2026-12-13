@@ -56,6 +56,54 @@
   <p>The open vehicle routing problem is therefore usually stated with two ordered goals: first the fewest vehicles, then the shortest distance. The Solver does this with the box <b>Fewer vehicles first</b>. Every vehicle that is used gets an extra cost <i>M</i> that is larger than any distance cost the solution can have. <i>M</i> is the sum, over the customers, of the longest trip from a depot to the customer and back; under the triangle inequality no solution can cost more than that in distance, so a solution with one vehicle fewer always wins and the distance only decides between solutions with the same number of vehicles. The result panel subtracts the extra cost again and shows the distance. The box is not offered when vehicle types have fixed costs, because those already trade fleet size against distance.</p>
   <p class="note">A large <i>M</i> has a price: the search treats one vehicle more or less as an enormous step and the distance as a small detail, which makes it harder to improve the distance. In a small experiment on six instances of the open vehicle routing benchmark (two seeds, about 20 s per run, run times not exactly equal) the fleet equalled the best known in 9 of 12 runs with <i>M</i> as above, and the distance was on average about 4% above the best known in those runs. Imposing the best known fleet as a limit and using no extra cost reached that fleet in all 12 runs, at about 2% above. A smaller <i>M</i> and a two-stage search were not better overall. Treat this as an indication, not as a measurement. The Solver keeps <i>M</i> because it needs no knowledge of the fleet size and keeps the order of the goals exact; if you know the fleet you want, give that number of vehicles for your own table instead of ticking the box. The table and the caveats are in the repository (docs/ovrp-fleet-experiment.md).</p>
 
+  <h2 id="exact">Exact solution: the mathematical model</h2>
+  <p>The search of PyVRP is a heuristic: it returns a good solution quickly but cannot say how far it is from the best possible one. For small instances that question can be settled. The problem is written as a <b>mixed-integer linear program</b> (MIP) and handed to a solver, here <a href="https://highs.dev">HiGHS</a> (Huangfu and Hall 2018), compiled to WebAssembly like the search. The solver uses <b>branch and bound</b>: the relaxation of the model gives a lower bound, the best solution found gives an upper bound, and the search ends when the two meet (the solution is optimal) or when the time limit is reached (then the gap between them is shown). The card <b>Exact solution</b> in the Solver does this for time windows (VRPTW) and for pickup and delivery with time windows (PDPTW). It can start from the PyVRP solution, and <b>Download the model</b> writes the same model as an LP file that any MIP solver can read.</p>
+
+  <h3>VRPTW</h3>
+  <p>Every customer <i>i</i> has a demand <i>q<sub>i</sub></i>, a time window [<i>a<sub>i</sub></i>, <i>b<sub>i</sub></i>] and a service time <i>d<sub>i</sub></i>; <i>t<sub>ij</sub></i> and <i>c<sub>ij</sub></i> are the travel time and the cost of the arc from <i>i</i> to <i>j</i>, <i>Q</i> is the capacity and <i>K</i> the number of vehicles. The depot appears twice, as the start <i>s</i> and the end <i>e</i> of a route. The binary variable <i>x<sub>ij</sub></i> is 1 when a vehicle drives from <i>i</i> to <i>j</i>; <i>B<sub>i</sub></i> is the time at which service starts at <i>i</i> and <i>L<sub>i</sub></i> the load on board after it. This is the two-index vehicle-flow formulation with time and load variables (Desrochers, Desrosiers and Solomon 1992; Kallehauge, Larsen, Madsen and Solomon 2005, section 3):</p>
+<pre class="math">minimise    sum c_ij x_ij   (+ the fixed cost of every vehicle that leaves the depot)
+subject to
+  sum_j x_ij = 1                                   a successor for every customer       (1)
+  sum_j x_ji = 1                                   and a predecessor                    (2)
+  sum_j x_sj &lt;= K                                  at most K vehicles leave             (3)
+  B_j &gt;= B_i + d_i + t_ij - M_ij (1 - x_ij)        time follows the arc                 (4)
+  a_i &lt;= B_i &lt;= b_i                                time windows                         (5)
+  L_j &gt;= L_i + q_j - Q (1 - x_ij)                  load follows the arc                 (6)
+  q_i &lt;= L_i &lt;= Q                                  capacity                             (7)
+  B_j &gt;= (T0 + t_sj) x_sj ,  B_i + (d_i + t_ie) x_ie &lt;= H     start and return         (8)
+  x_ij in {0, 1}        with  M_ij = max(0, b_i + d_i + t_ij - a_j)</pre>
+  <p>Here <i>T0</i> is the earliest start of a vehicle and <i>H</i> the latest return to the depot. The big-<i>M</i> constants make (4) and (6) active only on the arcs that are used. Constraint (4) also forbids a cycle that does not pass the depot as soon as travelling or service takes time; a cycle of zero length is cut off afterwards with the inequality sum<sub><i>i,j</i> in <i>C</i></sub> <i>x<sub>ij</sub></i> &le; |<i>C</i>| &minus; 1 and the model is solved again.</p>
+
+  <h3>PDPTW</h3>
+  <p>A request <i>r</i> has a pickup node <i>r</i> and a delivery node <i>n</i>+<i>r</i> with their own time windows, and an amount <i>q<sub>r</sub></i>: the load changes by +<i>q<sub>r</sub></i> at the pickup and by &minus;<i>q<sub>r</sub></i> at the delivery. The model is PDPTW1 of Ropke, Cordeau and Laporte (2007), section 2: constraints (1) to (5) and (8) as above, and the load part with the signed load changes <i>q<sub>i</sub></i>:</p>
+<pre class="math">  L_j &gt;= L_i + q_j - W_ij (1 - x_ij)      with  W_ij = min(Q, Q + q_i) + q_j - max(0, q_j)   (6')
+  max(0, q_i) &lt;= L_i &lt;= min(Q, Q + q_i)                                                       (7')</pre>
+  <p>What these constraints do not say is that the delivery of a request comes <i>after its own pickup on the same route</i>. Ropke, Cordeau and Laporte add precedence inequalities for that, one for every set of nodes that contains the start depot and a delivery but not its pickup; there are exponentially many and they are generated while the search runs, which needs a solver with callbacks that cut off solutions. The Solver uses a compact formulation instead, written for this project: for every request <i>r</i> one unit of flow <i>f<sup>r</sup><sub>ij</sub></i> goes from its pickup to its delivery,</p>
+<pre class="math">  0 &lt;= f^r_ij &lt;= x_ij                                        flow only on arcs that are used
+  sum_j f^r_ij - sum_j f^r_ji = +1 at the pickup of r, -1 at its delivery, 0 elsewhere</pre>
+  <p>Every node has exactly one successor, so the arcs in use form paths, and a unit of flow can only travel along a path. It reaches the delivery from the pickup exactly when both are on one route and the pickup comes first. The price is <i>n</i> times as many continuous variables; there is no separation routine, so the model can be written to a file and solved by any solver. That it is equivalent to the precedence inequalities was checked by enumeration (below), not proved here.</p>
+
+  <h3>Details</h3>
+  <ul>
+    <li><b>Arcs that cannot be used are left out</b> before the model is built: if <i>a<sub>i</sub></i> + <i>d<sub>i</sub></i> + <i>t<sub>ij</sub></i> &gt; <i>b<sub>j</sub></i> the arc cannot be driven, a route cannot start with a delivery, and so on. With tight windows this removes most arcs.</li>
+    <li><b>Open routes</b> have cost 0 and time 0 on the arcs to the end node, as in the search. A fixed vehicle cost is added to the arcs that leave the depot.</li>
+    <li><b>Numbers.</b> Costs are integers in the solver units of the instance (for example thousandths). The model uses the original units, so a gap below one solver unit proves optimality; the objective shown is recomputed from the same integer distances as the heuristic result, so the two can be compared.</li>
+    <li><b>Not covered:</b> fewer vehicles first, backhauls, several depots, several vehicle types, and customers and requests in the same instance.</li>
+  </ul>
+
+  <h3>What was checked</h3>
+  <ul>
+    <li>On 64 random small instances (time windows and pickup and delivery, closed and open routes, three rounding rules) the optimum of the model equals the cost found by enumerating all orders of the visits and all ways to cut them into routes. Without the flow constraints this test fails, so it does test the pairing.</li>
+    <li>The LP files written for 17 of these instances were read by the native HiGHS (Python package highspy) and gave the same optima as the WebAssembly solver.</li>
+    <li>On the first 25 customers of Solomon&rsquo;s C101, R101 and RC101, the optima are 191.3 (3 vehicles), 617.1 (8 vehicles) and 461.1 (4 vehicles), the values proved by Kohl et al. (1999). In the Solver they are the examples C101-25, R101-25 and RC101-25. Of 19 such problems (C1, C2, R1, R2, RC1 and RC2 classes) the model proved the published optimum, with the published number of vehicles where it is known, in 60 s for 17 of them (HiGHS in Node, one thread; C104.25 needed 58 s). RC202.25 reached the published value 338.0 but did not prove it within 60 s, and C204.25 ended at 221.1 against the published 213.1; for such problems the Solver shows the gap instead of a proof. The table is in <code>docs/exact-validation.md</code>.</li>
+    <li>The whole Li and Lim instance lc101 (53 requests) was solved to optimality by the same model in about 10 s on one core of a 2.3 GHz Xeon in a cloud container (HiGHS in Node, one thread): 828.937, the best known value. The Solver offers up to 25 requests, for example lc101-25.</li>
+    <li>PyVRP against the optimum: it found the optimum on the Solomon and lc101 sub-instances above. On the first 100 customers of the 200-customer instance R1_2_1 of Gehring and Homberger (not in the Solver) it ended 0.17 % above the optimum after 8 s, so the exact solution is also a check on the heuristic.</li>
+  </ul>
+
+  <h3>Limits</h3>
+  <p>Models with big-<i>M</i> constants have weak relaxations, and how hard an instance is depends on the time windows, not only on its size. With tight windows, as in C101 or R101, 25 customers take a fraction of a second (C204.25 and RC202.25, with wide windows, did not finish in a minute) and 100 customers of the Gehring and Homberger instances a few seconds. With a wide horizon, as in RC208, the first 10 customers took 15 s, the first 12 about 80 s and for the first 15 the bound was still 17 % below the best solution after two minutes (HiGHS, one thread, the same machine). The Solver therefore limits the card to 50 customers or 25 requests and always shows the lower bound and the gap. For larger instances the methods that solved Solomon&rsquo;s 100-customer problems are branch and price (Desrochers et al. 1992; Kohl et al. 1999 with 2-path cuts) and, for pickup and delivery, branch-cut-and-price (Ropke and Cordeau 2009); they are not part of this project.</p>
+  <p class="small">Open data and code: the instances come from the <a href="https://github.com/PyVRP/instances">PyVRP instances collection</a> (Solomon, Li and Lim, Gehring and Homberger); the 25-customer problems of Solomon are the first 25 customers of the 100-customer ones (<a href="https://www.sintef.no/projectweb/top/vrptw/25-customers/">SINTEF TOP</a> lists their best known values). The model is <code>app/assets/exact.js</code>; the tests are <code>wasm/test/exact.test.mjs</code>, <code>scripts/check_exact_lp.py</code> and <code>scripts/check_exact_vs_pyvrp.py</code> in the <a href="https://github.com/MicheleCedolin/VRP-Variants">repository</a>.</p>
+
   <h2 id="read">Reading a result</h2>
   <ul>
     <li><b>Objective</b> is the cost the search minimises: the total distance, including fixed vehicle costs where the instance has them.</li>
@@ -73,14 +121,21 @@
     <li>Solve RC208 closed, then tick <b>Open routes</b> and solve again. Count the routes. Then also tick <b>Fewer vehicles first</b>.</li>
     <li>Solve X-n101-k25 with seeds 1, 2 and 3 and the same iteration limit. How large is the spread?</li>
     <li>Solve PR11A for 5 and then for 30 seconds. How much does the extra time buy?</li>
+    <li>Open C101-25, solve it with PyVRP, then press <b>Solve exactly</b>. Compare with RC208-10: why does the second take so much longer although it has fewer customers?</li>
   </ol>
 
   <h2 id="refs">References</h2>
   <ul class="reflist">
     <li>Burke, E. K., and Bykov, Y. (2017). The late acceptance hill-climbing heuristic. <i>European Journal of Operational Research</i> 258(1), 70–78. <a href="https://doi.org/10.1016/j.ejor.2016.07.012">doi:10.1016/j.ejor.2016.07.012</a></li>
+    <li>Desrochers, M., Desrosiers, J., and Solomon, M. (1992). A new optimization algorithm for the vehicle routing problem with time windows. <i>Operations Research</i> 40(2), 342–354.</li>
+    <li>Huangfu, Q., and Hall, J. A. J. (2018). Parallelizing the dual revised simplex method. <i>Mathematical Programming Computation</i> 10(1), 119–142. <a href="https://doi.org/10.1007/s12532-017-0130-5">doi:10.1007/s12532-017-0130-5</a> (the simplex solver of HiGHS)</li>
+    <li>Kallehauge, B., Larsen, J., Madsen, O. B. G., and Solomon, M. M. (2005). Vehicle routing problem with time windows. In: Desaulniers, G., Desrosiers, J., and Solomon, M. M. (eds.), <i>Column Generation</i>, Springer, 67–98. <a href="https://doi.org/10.1007/0-387-25486-2_3">doi:10.1007/0-387-25486-2_3</a></li>
+    <li>Kohl, N., Desrosiers, J., Madsen, O. B. G., Solomon, M. M., and Soumis, F. (1999). 2-path cuts for the vehicle routing problem with time windows. <i>Transportation Science</i> 33(1), 101–116. <a href="https://doi.org/10.1287/trsc.33.1.101">doi:10.1287/trsc.33.1.101</a></li>
+    <li>Li, F., Golden, B., and Wasil, E. (2007). The open vehicle routing problem: algorithms, large-scale test problems, and computational results. <i>Computers &amp; Operations Research</i> 34(10), 2918–2930.</li>
     <li>Li, H., and Lim, A. (2003). A metaheuristic for the pickup and delivery problem with time windows. <i>International Journal on Artificial Intelligence Tools</i> 12(2), 173–186.</li>
     <li>Queiroga, E. et al. (2020). On the exact solution of vehicle routing problems with backhauls. <i>European Journal of Operational Research</i> 287(1), 76–89.</li>
-    <li>Li, F., Golden, B., and Wasil, E. (2007). The open vehicle routing problem: algorithms, large-scale test problems, and computational results. <i>Computers &amp; Operations Research</i> 34(10), 2918–2930.</li>
+    <li>Ropke, S., Cordeau, J.-F., and Laporte, G. (2007). Models and branch-and-cut algorithms for pickup and delivery problems with time windows. <i>Networks</i> 49(4), 258–272.</li>
+    <li>Ropke, S., and Cordeau, J.-F. (2009). Branch and cut and price for the pickup and delivery problem with time windows. <i>Transportation Science</i> 43(3), 267–286. <a href="https://doi.org/10.1287/trsc.1090.0272">doi:10.1287/trsc.1090.0272</a></li>
     <li>Sariklis, D., and Powell, S. (2000). A heuristic method for the open vehicle routing problem. <i>Journal of the Operational Research Society</i> 51(5), 564–573.</li>
     <li>Solomon, M. M. (1987). Algorithms for the vehicle routing and scheduling problems with time window constraints. <i>Operations Research</i> 35(2), 254–265.</li>
     <li>Toth, P., and Vigo, D. (eds.) (2014). <i>Vehicle Routing: Problems, Methods, and Applications</i>, 2nd ed. SIAM.</li>
@@ -88,7 +143,7 @@
     <li>Vidal, T., Crainic, T. G., Gendreau, M., and Prins, C. (2014). A unified solution framework for multi-attribute vehicle routing problems. <i>European Journal of Operational Research</i> 234(3), 658–673. (Its electronic companion lists the best known open-route solutions.)</li>
     <li>Wouda, N. A., Lan, L., and Kool, W. (2024). PyVRP: a high-performance VRP solver package. <i>INFORMS Journal on Computing</i> 36(4), 943–955. <a href="https://doi.org/10.1287/ijoc.2023.0055">doi:10.1287/ijoc.2023.0055</a></li>
   </ul>
-  <p class="small">Last updated: 2026-12-12. Developer: Michele Cedolin.</p>
+  <p class="small">Last updated: 2026-12-13. Developer: Michele Cedolin.</p>
 </main>
 <div class="fam-foot"><span class="fam-mono" aria-hidden="true">MC</span><span>Research software by <a href="https://michelecedolin.com/">Michele Cedolin</a></span><span class="fam-links"><a href="index.html">Solver</a><a href="learn.html">Learn</a><a href="https://github.com/MicheleCedolin/VRP-Variants">GitHub</a><a href="privacy.html">Privacy</a><a href="https://michelecedolin.com/">michelecedolin.com</a></span><span class="fam-contact">Search engine: <a href="https://github.com/PyVRP/PyVRP">PyVRP</a> (MIT), Wouda, Lan and Kool (2024), <i>INFORMS Journal on Computing</i> 36(4), <a href="https://doi.org/10.1287/ijoc.2023.0055">doi:10.1287/ijoc.2023.0055</a>.</span></div>
 <script type="module" src="assets/page.js"></script>

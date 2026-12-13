@@ -93,3 +93,6 @@ main > p, main > ul { max-width: 78ch; }
 .vtable th, .vtable td { text-align: left; white-space: normal; vertical-align: top; }
 .vtable td:first-child { font-weight: 600; white-space: nowrap; }
 .reflist { font-size: .9rem; color: var(--muted); }
+
+.learn h3 { font-size: 1.05rem; margin: 1.3rem 0 .3rem; }
+pre.math { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: .7rem 1rem; overflow-x: auto; font: .82rem/1.65 var(--mono); max-width: 100%; margin: .6rem 0 .9rem; tab-size: 2; }

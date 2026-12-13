@@ -71,6 +71,7 @@ try {
   if (cards.length !== index.length) fail(`${cards.length} example cards, expected ${index.length}`);
   for (let i = 0; i < index.length; i++) {
     const ex = index[i];
+    if (ex.truncated) continue;   // small sub-instances for the exact solver: see ui-exact.mjs
     const exp = expected[ex.id];
     if (!exp) { fail(`no expected result for ${ex.id}`); continue; }
     await cards[i].click();
@@ -114,6 +115,7 @@ try {
   await page.waitForFunction("/open routes/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
   for (let i = 0; i < index.length; i++) {
     const ex = index[i];
+    if (ex.truncated) continue;   // small sub-instances for the exact solver: see ui-exact.mjs
     const exp = expected[ex.id + ":open"];
     if (!exp) { fail(`no expected open-route result for ${ex.id}`); continue; }
     await (await page.$$(".card"))[i].click();
@@ -161,6 +163,7 @@ try {
     if (!(await page.$eval("#fleetFirst", (e) => e.checked))) await page.click("#fleetFirst");
     for (let i = 0; i < index.length; i++) {
       const ex = index[i];
+      if (ex.truncated) continue;   // small sub-instances for the exact solver: see ui-exact.mjs
       const exp = expected[ex.id + keySuffix];
       await (await page.$$(".card"))[i].click();
       await page.waitForFunction(`document.querySelectorAll('.card')[${i}].getAttribute('aria-checked') === 'true' && document.getElementById('solveBtn').disabled === false`, { timeout: 10000 });
@@ -285,7 +288,7 @@ try {
     text: document.body.innerText,
   }));
   if (!/learn\.html$/.test(learn.url) || !/Learn/.test(learn.h1)) fail("Learn page not reached from the Solver: " + learn.url);
-  else if (!["variants", "search", "open", "check", "refs"].every((id) => learn.heads.includes(id))) fail("Learn page sections missing: " + learn.heads.join(","));
+  else if (!["variants", "search", "open", "exact", "check", "refs"].every((id) => learn.heads.includes(id))) fail("Learn page sections missing: " + learn.heads.join(","));
   else if (learn.missing.length) fail("Learn page has broken in-page links: " + learn.missing.join(" "));
   else if (!/Wouda, Lan, and Kool|Wouda, N\. A\., Lan, L\., and Kool/.test(learn.text)) fail("Learn page lacks the PyVRP reference");
   else ok("Learn page reached from the Solver; sections and references present");
@@ -332,12 +335,21 @@ try {
         rows: await page.$$eval("#routesTable tbody tr", (r) => r.length),
         iters: await text("#fIter"),
       };
+      // the exact solver (HiGHS) is cached too: prove the optimum of Solomon's C101, 25 customers, offline
+      const cIdx = index.findIndex((e) => e.id === "C101-25");
+      await (await page.$$(".card"))[cIdx].click();
+      await page.waitForFunction(`document.querySelectorAll('.card')[${cIdx}].getAttribute('aria-checked') === 'true' && !document.getElementById('solveBtn').disabled`, { timeout: 10000 });
+      await setVal("#exactTime", 60);
+      await page.click("#exactBtn");
+      await page.waitForFunction("/^(Optimal|Time limit|No solution|Stopped|Error)/.test(document.getElementById('xStatus').textContent)", { timeout: 60000 });
+      off.exact = { status: await text("#xStatus"), cost: await text("#xCost") };
       await page.goto(base + "learn.html");
       const learnOffline = await page.$eval("main.learn h1", (e) => e.textContent).catch(() => "");
       await page.setOfflineMode(false);
       if (off.state !== "done" || !off.rows || off.iters !== "300") fail(`offline solve: ${JSON.stringify(off)}`);
+      else if (off.exact.status !== "Optimal" || off.exact.cost !== "191.3") fail(`offline exact solution: ${JSON.stringify(off.exact)}`);
       else if (!/Learn/.test(learnOffline)) fail("Learn page not served offline");
-      else ok(`offline: ${wantFiles} files cached; the page loaded and solved (${off.rows} routes, 300 iterations) with the network off; Learn page served`);
+      else ok(`offline: ${wantFiles} files cached; the page loaded and solved (${off.rows} routes, 300 iterations) with the network off; exact solution of C101-25 (191.3); Learn page served`);
     }
   }
 } catch (e) {

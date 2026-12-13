@@ -18,7 +18,9 @@ import vrplib
 
 INT64_MAX = 2**63 - 1
 
-# id, file, rounding, variant, display name, size note, reference, doi, best-known cost (same units) or None
+# id, file, rounding, variant, display name, reference, doi, best-known cost (same units) or None
+# and optionally the number of customers (or requests) to keep: the first ones, as in Solomon's 25-customer
+# problems (https://www.sintef.no/projectweb/top/vrptw/25-customers/). These small ones are for the exact solver.
 EXAMPLES = [
     ("X-n101-k25", "{inst}/CVRP/X-n101-k25.vrp", "round", "CVRP",
      "X-n101-k25 (100 customers)",
@@ -51,6 +53,36 @@ EXAMPLES = [
      "Queiroga, E. et al. (2020). On the exact solution of vehicle routing problems with backhauls. "
      "European Journal of Operational Research 287(1), 76-89. Built on the X set of Uchoa et al. (2017).",
      "10.1016/j.ejor.2020.04.047", None),
+    ("C101-25", "{inst}/VRPTW/Solomon/C101.vrp", "dimacs", "VRPTW",
+     "Solomon C101, first 25 customers (time windows, solved exactly)",
+     "Solomon, M. M. (1987). Algorithms for the vehicle routing and scheduling problems with time window "
+     "constraints. Operations Research 35(2), 254-265. The first 25 customers, the 25-customer problem solved to "
+     "optimality by Kohl, N. et al. (1999), Transportation Science 33(1), 101-116: 3 vehicles, distance 191.3.",
+     "10.1287/opre.35.2.254", 1913, 25),
+    ("R101-25", "{inst}/VRPTW/Solomon/R101.vrp", "dimacs", "VRPTW",
+     "Solomon R101, first 25 customers (time windows, solved exactly)",
+     "Solomon, M. M. (1987). Algorithms for the vehicle routing and scheduling problems with time window "
+     "constraints. Operations Research 35(2), 254-265. The first 25 customers, the 25-customer problem solved to "
+     "optimality by Kohl, N. et al. (1999), Transportation Science 33(1), 101-116: 8 vehicles, distance 617.1.",
+     "10.1287/opre.35.2.254", 6171, 25),
+    ("RC101-25", "{inst}/VRPTW/Solomon/RC101.vrp", "dimacs", "VRPTW",
+     "Solomon RC101, first 25 customers (time windows, solved exactly)",
+     "Solomon, M. M. (1987). Algorithms for the vehicle routing and scheduling problems with time window "
+     "constraints. Operations Research 35(2), 254-265. The first 25 customers, the 25-customer problem solved to "
+     "optimality by Kohl, N. et al. (1999), Transportation Science 33(1), 101-116: 4 vehicles, distance 461.1.",
+     "10.1287/opre.35.2.254", 4611, 25),
+    ("RC208-10", "{inst}/VRPTW/Solomon/RC208.vrp", "dimacs", "VRPTW",
+     "Solomon RC208, first 10 customers (wide time windows, harder for the exact solver)",
+     "Solomon, M. M. (1987). Algorithms for the vehicle routing and scheduling problems with time window "
+     "constraints. Operations Research 35(2), 254-265. Only the first 10 customers: with a wide horizon the "
+     "exact model needs many more search nodes than on C101 or R101.",
+     "10.1287/opre.35.2.254", None, 10),
+    ("lc101-25", "{inst}/PDPTW/Li100/lc101.vrp", "exact", "PDPTW",
+     "Li and Lim lc101, first 25 requests (pickup and delivery, time windows, solved exactly)",
+     "Li, H. and Lim, A. (2003). A metaheuristic for the pickup and delivery problem with time windows. "
+     "International Journal on Artificial Intelligence Tools 12(2), 173-186. The first 25 requests of lc101, "
+     "distances scaled by 1000.",
+     "", None, 25),
 ]
 
 MAX_VALUE = 1 << 44  # pyvrp.constants.MAX_VALUE, the distance PyVRP puts on the edges that break the VRPB order
@@ -74,8 +106,27 @@ def formula(x, y, rounding):
     raise ValueError(rounding)
 
 
+def truncate(doc, first):
+    """Keep the first `first` customers (or requests) of a document that stores its distances as a formula."""
+    assert "formula" in doc["matrices"], "explicit matrices cannot be cut here"
+    if doc.get("ns"):
+        assert first <= doc["ns"]
+        doc["ns"] = first
+        doc["shipments"] = doc["shipments"][:first]
+        nl = doc["nd"] + 2 * first
+    else:
+        assert first <= doc["nc"]
+        doc["nc"] = first
+        for key in ("client", "delivery", "pickup"):
+            doc[key] = doc[key][:first]
+        nl = doc["nd"] + first
+    doc["x"], doc["y"] = doc["x"][:nl], doc["y"][:nl]
+    doc["truncated"] = first   # a sub-instance made of the first customers (requests); see EXAMPLES
+    return doc
+
+
 def convert(spec, roots):
-    ex_id, path, rounding, variant, name, ref, doi, bks = spec
+    ex_id, path, rounding, variant, name, ref, doi, bks, *rest = spec
     data = pyvrp.read(path.format(**roots), round_func=rounding)
     assert data.num_profiles == 1 and not data.num_groups
     nd, nc, ns, dims = data.num_depots, data.num_clients, data.num_shipments, data.num_load_dimensions
@@ -132,6 +183,8 @@ def convert(spec, roots):
         "capacity": [[int(c) for c in v.capacity] for v in data.vehicle_types()],
         "matrices": matrices,
     }
+    if rest:
+        doc = truncate(doc, rest[0])
     return doc
 
 
@@ -150,7 +203,8 @@ def main():
         with open(os.path.join(args.out, doc["id"] + ".json"), "w") as fh:
             json.dump(doc, fh, separators=(",", ":"))
         index.append({k: doc[k] for k in ("id", "name", "variant", "reference", "doi", "scale", "bks")}
-                     | ({"requests": doc["ns"]} if doc.get("ns") else {}) | {"clients": doc["nc"], "depots": doc["nd"], "vehicleTypes": len(doc["vehicleTypes"]),
+                     | ({"requests": doc["ns"]} if doc.get("ns") else {})
+                     | ({"truncated": doc["truncated"]} if doc.get("truncated") else {}) | {"clients": doc["nc"], "depots": doc["nd"], "vehicleTypes": len(doc["vehicleTypes"]),
                         "file": doc["id"] + ".json", "bytes": os.path.getsize(os.path.join(args.out, doc["id"] + ".json")),
                         "matrices": "formula" if "formula" in doc["matrices"] else "explicit"})
         print(index[-1]["id"], index[-1]["matrices"], index[-1]["bytes"], "bytes")
