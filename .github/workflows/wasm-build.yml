@@ -60,7 +60,7 @@ jobs:
           git clone --depth 1 https://github.com/PyVRP/Instances.git instances-src
           g++ --version | head -1 | tee build/gcc-version.txt
 
-      - name: Fetch the CCVRP data (latency problem: instances and published solutions)
+      - name: Fetch the CCVRP data (instances and published solutions for the latency problem)
         run: |
           set -o pipefail
           git init -q ccvrp-src
