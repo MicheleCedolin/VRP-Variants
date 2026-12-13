@@ -13,14 +13,21 @@ import json
 import os
 
 import numpy as np
+import sys
+
 import pyvrp
 import vrplib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from export_instance import spd_pickups  # noqa: E402
 
 INT64_MAX = 2**63 - 1
 
 # id, file, rounding, variant, display name, reference, doi, best-known cost (same units) or None
 # and optionally the number of customers (or requests) to keep: the first ones, as in Solomon's 25-customer
 # problems (https://www.sintef.no/projectweb/top/vrptw/25-customers/). These small ones are for the exact solver.
+# A tenth element, the seed of export_instance.spd_pickups, gives every customer a pickup too (VRPSPD): such
+# examples are generated here, they are not instances of the literature.
 EXAMPLES = [
     ("X-n101-k25", "{inst}/CVRP/X-n101-k25.vrp", "round", "CVRP",
      "X-n101-k25 (100 customers)",
@@ -83,6 +90,14 @@ EXAMPLES = [
      "International Journal on Artificial Intelligence Tools 12(2), 173-186. The first 25 requests of lc101, "
      "distances scaled by 1000.",
      "", None, 25),
+    ("X-n101-k25-SPD", "{inst}/CVRP/X-n101-k25.vrp", "round", "VRPSPD",
+     "X-n101-k25 with pickups (100 customers, simultaneous pickup and delivery)",
+     "Generated for this app, not an instance of the literature: the customers and deliveries of X-n101-k25 "
+     "(Uchoa, E. et al. 2017, European Journal of Operational Research 257(3), 845-858), and for every customer a "
+     "pickup of round((0.5 + r) times its delivery), r drawn uniformly from [0, 1) with numpy default_rng(1). The "
+     "rule was chosen here. The problem is the VRP with simultaneous delivery and pick-up of Dethloff, J. (2001), "
+     "OR Spektrum 23(1), 79-96. No best-known value exists.",
+     "", None, None, 1),
 ]
 
 MAX_VALUE = 1 << 44  # pyvrp.constants.MAX_VALUE, the distance PyVRP puts on the edges that break the VRPB order
@@ -128,6 +143,8 @@ def truncate(doc, first):
 def convert(spec, roots):
     ex_id, path, rounding, variant, name, ref, doi, bks, *rest = spec
     data = pyvrp.read(path.format(**roots), round_func=rounding)
+    if len(rest) > 1 and rest[1] is not None:
+        data = spd_pickups(data, rest[1])
     assert data.num_profiles == 1 and not data.num_groups
     nd, nc, ns, dims = data.num_depots, data.num_clients, data.num_shipments, data.num_load_dimensions
     nl = nd + nc + 2 * ns
@@ -183,7 +200,7 @@ def convert(spec, roots):
         "capacity": [[int(c) for c in v.capacity] for v in data.vehicle_types()],
         "matrices": matrices,
     }
-    if rest:
+    if rest and rest[0] is not None:
         doc = truncate(doc, rest[0])
     return doc
 

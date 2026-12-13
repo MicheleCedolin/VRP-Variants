@@ -19,6 +19,8 @@ on:
       - "wasm/**"
       - "app/**"
       - "scripts/export_examples.py"
+      - "scripts/export_instance.py"
+      - "scripts/parity.py"
       - "scripts/ci_app_parity.sh"
       - "scripts/make_sw.py"
       - "scripts/check_exact_lp.py"
@@ -85,6 +87,19 @@ jobs:
             .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
               --instance $I/CVRP/X-n101-k25.vrp \
               --round round --seeds 1 2 --iters 1000 $flags 2>&1 | tee -a build/parity-native.log
+          done
+
+      - name: Engine parity with simultaneous pickup and delivery (derived pickups)
+        run: |
+          set -o pipefail
+          D=pyvrp-src/tests/data
+          I=instances-src
+          # pickups derived from the deliveries by export_instance.spd_pickups (seed 1): closed and open routes
+          for flags in "" "--open"; do
+            .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+              --instance $I/CVRP/X-n101-k25.vrp --round round --seeds 1 2 --iters 1000 --spd 1 $flags 2>&1 | tee -a build/parity-native.log
+            .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+              --instance $D/RC208.vrp --round dimacs --seeds 1 2 --iters 1000 --spd 1 $flags 2>&1 | tee -a build/parity-native.log
           done
 
       - name: Install Emscripten

@@ -29,7 +29,7 @@ from pyvrp import solve
 from pyvrp.stop import MaxIterations
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from export_instance import export, fleet_first, open_routes  # noqa: E402
+from export_instance import export, fleet_first, open_routes, spd_pickups  # noqa: E402
 
 
 def run_python(data, seed, iters):
@@ -109,6 +109,8 @@ def main():
                     help="open routes: client -> depot distances and durations set to 0 (OVRP)")
     ap.add_argument("--fleet", action="store_true",
                     help="fewer vehicles first: a fixed cost per vehicle larger than the one-customer-per-route solution")
+    ap.add_argument("--spd", type=int, metavar="SEED",
+                    help="simultaneous pickup and delivery: derive a pickup for every customer (export_instance.spd_pickups)")
     ap.add_argument("--json", help="write all results to this file")
     args = ap.parse_args()
 
@@ -118,6 +120,8 @@ def main():
         for path in args.instance:
             name = os.path.basename(path)
             data = pyvrp.read(path, round_func=args.round_func)
+            if args.spd is not None:
+                data = spd_pickups(data, args.spd)
             if args.fleet:
                 data = fleet_first(data)  # on the closed problem
             if args.open:
@@ -130,7 +134,7 @@ def main():
                 problems = compare(py, nat)
                 status = "OK  " if not problems else "FAIL"
                 failed += bool(problems)
-                print(f"{status} {name}{' [open]' if args.open else ''}{' [fleet]' if args.fleet else ''} seed={seed} iters={args.iters} "
+                print(f"{status} {name}{' [open]' if args.open else ''}{' [fleet]' if args.fleet else ''}{' [spd]' if args.spd is not None else ''} seed={seed} iters={args.iters} "
                       f"cost={py['cost']} py={py['seconds']:.2f}s "
                       f"native={nat['seconds']:.2f}s")
                 for p in problems:

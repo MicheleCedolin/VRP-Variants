@@ -200,6 +200,7 @@ export function features(doc) {
     || (doc.shipments || []).some((r) => r[0] !== 0 || finite(r[1]) || r[3] !== 0 || finite(r[4]));
   if (tw) tags.push("time windows");
   if (hasBackhaulRule(doc)) tags.push("deliveries before pickups");
+  else if (doc.pickup.some((p, i) => p.some((v) => v > 0) && doc.delivery[i].some((v) => v > 0))) tags.push("simultaneous pickup and delivery");
   else if (doc.pickup.some((p) => p.some((v) => v > 0))) tags.push("pickups");
   if (doc.vehicleTypes.some((v) => v[3] !== 0)) tags.push("fixed vehicle costs");
   if (doc.open) tags.push("open routes");

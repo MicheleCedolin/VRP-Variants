@@ -170,5 +170,20 @@
   "file": "lc101-25.json",
   "bytes": 2362,
   "matrices": "formula"
+ },
+ {
+  "id": "X-n101-k25-SPD",
+  "name": "X-n101-k25 with pickups (100 customers, simultaneous pickup and delivery)",
+  "variant": "VRPSPD",
+  "reference": "Generated for this app, not an instance of the literature: the customers and deliveries of X-n101-k25 (Uchoa, E. et al. 2017, European Journal of Operational Research 257(3), 845-858), and for every customer a pickup of round((0.5 + r) times its delivery), r drawn uniformly from [0, 1) with numpy default_rng(1). The rule was chosen here. The problem is the VRP with simultaneous delivery and pick-up of Dethloff, J. (2001), OR Spektrum 23(1), 79-96. No best-known value exists.",
+  "doi": "",
+  "scale": 1,
+  "bks": null,
+  "clients": 100,
+  "depots": 1,
+  "vehicleTypes": 1,
+  "file": "X-n101-k25-SPD.json",
+  "bytes": 4270,
+  "matrices": "formula"
  }
 ]

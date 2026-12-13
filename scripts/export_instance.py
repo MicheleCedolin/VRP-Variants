@@ -28,6 +28,26 @@ def open_routes(data: pyvrp.ProblemData) -> pyvrp.ProblemData:
     return data.replace(distance_matrices=[mats[0]], duration_matrices=[mats[1]])
 
 
+def spd_pickups(data: pyvrp.ProblemData, seed: int = 1) -> pyvrp.ProblemData:
+    """Simultaneous pickup and delivery (VRPSPD) derived from a delivery-only instance: every customer also has a
+    pickup of round((0.5 + r) * delivery), r uniform in [0, 1) from numpy's default_rng(seed). The rule was chosen
+    here (it was not checked against the instance generators of the VRPSPD literature, e.g. Dethloff 2001), and the
+    resulting instances are NOT instances of the literature. scripts/export_examples.py and the browser tests use it."""
+    import numpy as np
+
+    if data.num_load_dimensions != 1 or data.num_shipments:
+        raise ValueError("derived pickups: one load dimension and no shipments only")
+    rng = np.random.default_rng(seed)
+    clients = []
+    for c, r in zip(data.clients(), rng.random(data.num_clients)):
+        clients.append(pyvrp.Client(location=c.location, delivery=c.delivery,
+                                    pickup=[int(round((0.5 + r) * int(c.delivery[0])))],
+                                    service_duration=c.service_duration, tw_early=c.tw_early, tw_late=c.tw_late,
+                                    release_time=c.release_time, prize=c.prize, required=c.required, group=c.group,
+                                    name=c.name))
+    return data.replace(clients=clients)
+
+
 def fleet_first(data: pyvrp.ProblemData, m_scale: float = 1.0) -> pyvrp.ProblemData:
     """Fewer vehicles first (hierarchical objective: fleet size, then distance). Every vehicle used costs an extra
     fixed amount M, larger than the cost of the solution that serves each customer on its own route; the browser
@@ -131,8 +151,10 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
 if __name__ == "__main__":
     src, dst = sys.argv[1], sys.argv[2]
     rounding = sys.argv[3] if len(sys.argv) > 3 else "dimacs"
-    flags = set(sys.argv[4:])  # "open" and/or "fleet"
+    flags = set(sys.argv[4:])  # "open", "fleet" and/or "spd" (derived pickups, see spd_pickups)
     data = pyvrp.read(src, round_func=rounding)
+    if "spd" in flags:
+        data = spd_pickups(data, 1)
     if "fleet" in flags:
         data = fleet_first(data)  # on the closed problem
     if "open" in flags:

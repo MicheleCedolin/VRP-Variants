@@ -275,6 +275,38 @@ try {
   if (!/exceeds the vehicle capacity/.test(msg)) fail("capacity error message missing: " + msg);
   else ok("oversized demand is rejected with a message");
 
+  // ---- 2c. simultaneous pickup and delivery: a table with a demand and a pickup quantity for every customer, and the
+  // rule "deliveries before pickups" unticked; the load on board (delivery out, pickup in) must respect the capacity
+  {
+    const problems = [];
+    await page.click('.seg button[data-src="csv"]');
+    await setVal("#csvText", ["x,y,demand,backhaul", "50,50,0,0", "60,70,4,3", "75,60,3,5", "80,40,5,2", "65,30,2,4",
+      "40,20,6,1", "25,35,4,4", "20,60,3,2", "30,80,5,5", "45,75,2,3"].join("\n"));
+    await setVal("#csvCap", 10);
+    await setVal("#csvVeh", 6);
+    // ticked (the default): a customer with both quantities is refused with a message that names the box
+    await page.$eval("#csvBackhaul", (e) => { if (!e.checked) e.click(); });
+    await page.click("#csvUse");
+    if (!/Untick the rule/.test(await text("#loadMsg"))) problems.push("no message about the backhaul rule");
+    await page.$eval("#csvBackhaul", (e) => { if (e.checked) e.click(); });
+    await page.click("#csvUse");
+    await page.waitForFunction("!document.getElementById('instInfo').hidden && /9 customers/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
+    const chips = await page.$$eval(".chip", (els) => els.map((e) => e.textContent));
+    if (!chips.includes("simultaneous pickup and delivery")) problems.push(`chips: ${chips.join(", ")}`);
+    await setVal("#maxIter", 300);
+    await page.click("#solveBtn");
+    await finish();
+    const rows = await page.$$eval("#routesTable tbody tr", (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
+    const loads = rows.map((r) => r[2].split("/").map((x) => Number(x.replace(/,/g, "").trim())));
+    const served = rows.flatMap((r) => r[r.length - 1].split("→").map((x) => Number(x.trim())));
+    if (await page.evaluate(() => document.body.dataset.state) !== "done") problems.push("not solved");
+    if (loads.some(([l, c]) => l > c)) problems.push("a route exceeds the capacity");
+    if (new Set(served).size !== 9 || served.length !== 9) problems.push(`customers served: ${served.length}`);
+    report.cases.push({ id: "csv-spd", routes: rows.length, problems });
+    if (problems.length) fail("csv-spd: " + problems.join("; "));
+    else ok(`csv-spd: 9 customers served in ${rows.length} routes, load on board within capacity`);
+  }
+
   // ---- 3. stop button: ends quickly, keeps the best solution
   await page.click('.seg button[data-src="example"]');
   await (await page.$$(".card"))[0].click();

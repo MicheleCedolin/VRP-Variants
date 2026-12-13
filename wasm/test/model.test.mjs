@@ -50,6 +50,7 @@ assert.equal(m.canFleetFirst(free), true);
 const both = "x,y,demand,backhaul\n0,0,0,0\n5,0,2,2\n0,5,3,0\n";
 assert.throws(() => m.csvToDoc(both, { capacity: 10, vehicles: 2, rounding: "round" }), /either a demand or a backhaul/);
 assert.equal(m.csvToDoc(both, { capacity: 10, vehicles: 2, rounding: "round", backhaulFirst: false }).matrices.backhaul, undefined);
+assert.ok(m.features(m.csvToDoc(both, { capacity: 10, vehicles: 2, rounding: "round", backhaulFirst: false })).includes("simultaneous pickup and delivery"));
 
 // a table without a backhaul column is unchanged: no rule, no pickups
 const plain = m.csvToDoc("x,y,demand\n0,0,0\n5,0,2\n0,5,3\n", { capacity: 10, vehicles: 2, rounding: "round" });

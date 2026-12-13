@@ -16,7 +16,8 @@ Browser-based solvers and a Learn guide for **vehicle routing problem (VRP) vari
 | 2 | VRPTW and MDVRPTW | Solomon, Gehring-Homberger, MDVRPTW; exact solution of small VRPTW and PDPTW instances in the app (HiGHS) |
 | 3 | Heterogeneous fleet (HFVRP) | HFVRP |
 | 4 | Backhauls (VRPB) and pickup and delivery with time windows (PDPTW) | In the app: VRPB example X-n101-50-k13, PDPTW example lc101 (Li and Lim); the engine reproduces Python PyVRP on lc101, lr101, lrc101, lc201, lr201 and a 200-request instance |
-| 5 | Simultaneous pickup and delivery, optional clients, prizes | Not yet |
+| 5 | Simultaneous pickup and delivery (VRPSPD) | In the app: tables with a demand and a pickup quantity per customer, and the example X-n101-k25-SPD (pickups generated here, not an instance of the literature, no best-known value); the engine reproduces Python PyVRP on it and on SmallVRPSPD |
+| 6 | Optional clients and prizes, multiple trips and release times, site-dependent fleets, client groups | Not yet |
 
 Results produced by the WebAssembly port will be reported as results of VRP-Variants, not as results of PyVRP.
 

@@ -17,7 +17,7 @@ run() {  # id file rounding modes...   (modes: closed open fleet open+fleet)
   local id="$1" file="$2" rnd="$3"; shift 3
   for mode in "$@"; do
     arg=(); [ "$mode" != closed ] && arg=("$mode")
-    flags=(); [[ "$mode" == *open* ]] && flags+=(open); [[ "$mode" == *fleet* ]] && flags+=(fleet)
+    flags=(${XFLAGS:-}); [[ "$mode" == *open* ]] && flags+=(open); [[ "$mode" == *fleet* ]] && flags+=(fleet)
     "$PYTHON" -I "$HERE/export_instance.py" "$file" "$TMP/$id.$mode.txt" "$rnd" "${flags[@]}"
     "$NATIVE" "$TMP/$id.$mode.txt" "$SEED" "$ITERS" - > "$TMP/$id.$mode.json"
     node "$HERE/../wasm/test/session.mjs" "$APP" "$APP/examples/$id.json" "$SEED" "$ITERS" "$TMP/$id.$mode.json" "$OUT" "${arg[@]}" || fail=1
@@ -29,4 +29,6 @@ run PR11A "$INST/MDVRPTW/PR11A.vrp" dimacs closed open fleet open+fleet
 run X101-FSMFD "$INST/HFVRP/X101-FSMFD.vrp" round closed open
 run X-n101-50-k13 "$TESTS/X-n101-50-k13.vrp" round closed open
 run lc101 "$INST/PDPTW/Li100/lc101.vrp" exact closed open fleet open+fleet
+# simultaneous pickup and delivery: the pickups are derived by export_instance.spd_pickups (seed 1), as in the example
+XFLAGS=spd run X-n101-k25-SPD "$INST/CVRP/X-n101-k25.vrp" round closed open fleet open+fleet
 exit "$fail"
