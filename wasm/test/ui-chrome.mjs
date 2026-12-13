@@ -393,6 +393,38 @@ try {
     else ok("csv-reload: 4 customers served on one vehicle in 4 trips, load per trip within capacity");
   }
 
+  // ---- 2f. customer groups (GVRP): a table with a group column; exactly one customer of every group is visited (the
+  // nearest one), the customer without a group is always visited, and the page reports the groups served
+  {
+    const problems = [];
+    await page.click('.seg button[data-src="csv"]');
+    await setVal("#csvText", ["x,y,demand,group", "50,50,0,", "55,50,2,a", "500,500,2,a", "10,10,2,a", "50,56,2,b", "45,500,2,b", "45,50,2,"].join("\n"));
+    await setVal("#csvCap", 10);
+    await setVal("#csvVeh", 3);
+    await page.click("#csvUse");
+    await page.waitForFunction("!document.getElementById('instInfo').hidden && /6 customers/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
+    const chips = await page.$$eval(".chip", (els) => els.map((e) => e.textContent));
+    if (!chips.includes("one customer per group")) problems.push(`chips: ${chips.join(", ")}`);
+    if (!/exactly one customer of every group/.test(await text("#instInfo"))) problems.push("group explanation missing");
+    if (!(await page.$eval("#fleetFirst", (e) => e.disabled))) problems.push("fewer-vehicles box not disabled");
+    await setVal("#maxIter", 300);
+    await page.click("#solveBtn");
+    await finish();
+    const num = (v) => Number(v.replace(/,/g, ""));
+    const objective = num(await text("#fCost")), dist = num(await text("#fDist"));
+    const rows = await page.$$eval("#routesTable tbody tr", (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
+    const served = rows.flatMap((r) => r[r.length - 1].split("→").map((x) => Number(x.trim()))).sort((a, b) => a - b);
+    if (await page.evaluate(() => document.body.dataset.state) !== "done") problems.push("not solved");
+    if (JSON.stringify(served) !== JSON.stringify([1, 4, 6])) problems.push(`customers served: ${served.join(",")}`);
+    if (await page.$eval("#fGroupsBox", (e) => e.hidden)) problems.push("groups box hidden");
+    if ((await text("#fGroups")) !== "2 of 2") problems.push(`groups served: ${await text("#fGroups")}`);
+    if (objective !== dist) problems.push(`objective ${objective} != distance ${dist}`);
+    if (!/3 of 6 customers visited \(one per group\)/.test(await text("#status"))) problems.push(`status: ${await text("#status")}`);
+    report.cases.push({ id: "csv-group", routes: rows.length, objective, dist, problems });
+    if (problems.length) fail("csv-group: " + problems.join("; "));
+    else ok(`csv-group: 3 of 6 customers visited (one per group, the nearest), objective ${objective} = distance ${dist}`);
+  }
+
   // ---- 3. stop button: ends quickly, keeps the best solution
   await page.click('.seg button[data-src="example"]');
   await (await page.$$(".card"))[0].click();

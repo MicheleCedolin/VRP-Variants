@@ -4,8 +4,8 @@
 // excludes instance creation, exactly like the native "runtime" field.
 
 export function parseInstance(text) {
-  // first line: nd nc dims nvt [ns [nx [nvx]]]  (ns = number of pickup-and-delivery requests, optional; nx = 3: prize,
-  // required and release time at the end of every client row; nvx = 3: maximum number of reloads, reload depots and routing
+  // first line: nd nc dims nvt [ns [nx [nvx]]]  (ns = number of pickup-and-delivery requests, optional; nx = 5: prize,
+  // required, release time, client group (-1: none) and position in the group at the end of every client row; nvx = 3: maximum number of reloads, reload depots and routing
   // profile at the end of every vehicle type; with profiles one matrix pair per profile)
   const eol = text.indexOf("\n");
   const head = text.slice(0, eol).split(/\s+/).filter(Boolean).map(Number);

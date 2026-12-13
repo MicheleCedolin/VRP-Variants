@@ -154,8 +154,9 @@ console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine
   const dd = m.csvToDoc(t, { capacity: 10, vehicles: 2, rounding: "dimacs", name: "t" });
   assert.deepEqual(dd.prize, [0, 70, 25]);
   assert.ok(m.features(d).includes("optional customers with prizes"));
-  // engine arrays: prize, required and release time per customer (a customer with a prize is not required)
-  assert.deepEqual(m.docToArrays(d).extra, [0n, 1n, 0n, 7n, 0n, 0n, 2n, 0n, 0n]);
+  // engine arrays: prize, required, release time, group (-1: none) and position in the group per customer (a customer
+  // with a prize is not required)
+  assert.deepEqual(m.docToArrays(d).extra, [0n, 1n, 0n, -1n, 0n, 7n, 0n, 0n, -1n, 0n, 2n, 0n, 0n, -1n, 0n]);
   // without a prize column, or with all prizes zero, nothing changes: no extras, no tag
   const plain = m.csvToDoc("x,y,demand\n0,0,0\n5,0,2\n0,5,3\n", { capacity: 10, vehicles: 2, rounding: "round", name: "t" });
   assert.ok(!m.hasPrizes(plain) && plain.prize === undefined);
@@ -181,8 +182,8 @@ console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine
   assert.equal(pc.prize.length, pc.nc);
   assert.ok(pc.prize.every((p) => p > 0));
   const ex = m.docToArrays(pc).extra;
-  assert.equal(ex.length, 3 * pc.nc);
-  assert.ok(ex.every((v, i) => (i % 3 === 0 ? v > 0n : v === 0n)));
+  assert.equal(ex.length, 5 * pc.nc);
+  assert.ok(ex.every((v, i) => (i % 5 === 0 ? v > 0n : i % 5 === 3 ? v === -1n : v === 0n)));
   assert.ok(!m.canFleetFirst(pc));
   console.log("OK   optional customers with prizes: tables, engine arrays, unvisited customers, fleet rules, exact model refused");
 }
@@ -197,9 +198,9 @@ console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine
   assert.ok(m.hasRelease(d) && m.hasReloads(d));
   assert.deepEqual(d.vehicleReload, [["inf", [0]]]);
   assert.ok(m.features(d).includes("release times") && m.features(d).includes("several trips per vehicle"));
-  // engine arrays: prize, required, release time per customer; maximum reloads and reload depot mask per vehicle type
+  // engine arrays: prize, required, release time, group and position per customer; maximum reloads and reload depot mask per vehicle type
   const a = m.docToArrays(d);
-  assert.deepEqual(a.extra, [0n, 1n, 0n, 0n, 1n, 125n, 0n, 1n, 0n]);
+  assert.deepEqual(a.extra, [0n, 1n, 0n, -1n, 0n, 0n, 1n, 125n, -1n, 0n, 0n, 1n, 0n, -1n, 0n]);
   assert.deepEqual(a.vx, [m.INT64_MAX, 1n, 0n]);
   // a reload depot is a bit of the mask, a finite number of reloads is passed on
   const two = { ...d, nd: 2, vehicleReload: [[3, [1]]] };
@@ -242,7 +243,7 @@ console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine
   assert.ok(mt.release.some((r) => r > 0));
   assert.deepEqual(mt.vehicleReload, [["inf", [0]]]);
   const mx = m.docToArrays(mt);
-  assert.equal(mx.extra.length, 3 * mt.nc);
+  assert.equal(mx.extra.length, 5 * mt.nc);
   assert.deepEqual(mx.vx, [m.INT64_MAX, 1n, 0n]);
   assert.equal(m.minVehicles(mt), 0);
   console.log("OK   release times and several trips per vehicle: tables, engine arrays, trips in a route, exact model refused");
@@ -318,4 +319,54 @@ console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine
   assert.equal(m.docToArrays(one).dist.length, n * n);
   assert.equal(sd.truncated, undefined);
   console.log("OK   site-dependent vehicles: profile matrices, engine arrays, route distance per profile, open routes, exact model refused");
+}
+
+// Customer groups (GVRP): exactly one customer of every group is visited.
+{
+  const exact = await import(pathToFileURL(path.join(app, "assets/exact.js")).href);
+  const gv = JSON.parse(await readFile(path.join(app, "examples/M-n101-k10-C34-V4.json"), "utf8"));
+  assert.ok(m.hasGroups(gv));
+  assert.equal(gv.groups.length, 30);
+  const members = gv.groups.flat();
+  assert.equal(new Set(members).size, members.length, "a customer is in at most one group");
+  assert.ok(members.every((c) => c >= 0 && c < gv.nc));
+  assert.equal(gv.nc - members.length, 4, "the customers that are in no group are always visited");
+  assert.ok(m.features(gv).includes("one customer per group"));
+  // engine arrays: a customer in a group is not required and carries its group and its position in the group
+  const { group, position } = m.groupIndex(gv);
+  const a = m.docToArrays(gv);
+  assert.equal(a.extra.length, 5 * gv.nc);
+  for (let c = 0; c < gv.nc; c++) {
+    const row = a.extra.slice(5 * c, 5 * c + 5);
+    if (group[c] < 0) assert.deepEqual(row, [0n, 1n, 0n, -1n, 0n]);
+    else assert.deepEqual(row, [0n, 0n, 0n, BigInt(group[c]), BigInt(position[c])]);
+  }
+  assert.equal(position[gv.groups[7][3]], 3);
+  assert.deepEqual(a.vx, []);
+  // how the groups are served: one visit per group is feasible, two in one group is not
+  const oneEach = [{ vehicleType: 0, visits: [...gv.groups.map((g) => g[0]), ...[...Array(gv.nc).keys()].filter((c) => group[c] < 0)] }];
+  const s1 = m.groupsServed(gv, oneEach);
+  assert.deepEqual(s1, { groups: 30, served: 30, visited: 34 });
+  const twice = [{ vehicleType: 0, visits: [...oneEach[0].visits, gv.groups[0][1]] }];
+  assert.equal(m.groupsServed(gv, twice).served, 29);
+  // fewer vehicles first, the load bound on the fleet and the exact model do not apply
+  assert.ok(!m.canFleetFirst(gv) && /group/.test(m.fleetFirstBlocker(gv)));
+  assert.equal(m.minVehicles(gv), 0);
+  assert.equal(m.minVehicles({ ...gv, groups: undefined }) > 0, true);
+  assert.equal(exact.checkExact(gv).ok, false);
+  assert.match(exact.checkExact(gv).reason, /groups/);
+  // open routes are only a matrix change and stay available
+  assert.ok(m.canOpen(gv) && m.openBlocker(gv) === "");
+  // tables: a group column; customers with the same value form a group in the order of the rows, a group of one
+  // customer is no choice (that customer is required), and a customer in a group cannot have a prize
+  const t = "x,y,demand,group\n0,0,0,\n5,0,2,a\n0,5,3,a\n3,3,1,b\n9,9,1,a\n8,1,1,\n";
+  const d = m.csvToDoc(t, { capacity: 10, vehicles: 3, rounding: "round", name: "t" });
+  assert.deepEqual(d.groups, [[0, 1, 3]]);
+  assert.deepEqual(m.docToArrays(d).extra, [0n, 0n, 0n, 0n, 0n, 0n, 0n, 0n, 0n, 1n, 0n, 1n, 0n, -1n, 0n, 0n, 0n, 0n, 0n, 2n, 0n, 1n, 0n, -1n, 0n]);
+  assert.ok(m.features(d).includes("one customer per group"));
+  const none = m.csvToDoc("x,y,demand\n0,0,0\n5,0,2\n0,5,3\n", { capacity: 10, vehicles: 2, rounding: "round", name: "t" });
+  assert.ok(none.groups === undefined && !m.hasGroups(none));
+  assert.deepEqual(m.docToArrays(none).extra, []);
+  assert.throws(() => m.csvToDoc("x,y,demand,prize,group\n0,0,0,0,\n5,0,2,5,a\n0,5,3,0,a\n", { capacity: 10, vehicles: 2, rounding: "round" }), /group cannot have a prize/);
+  console.log("OK   customer groups (GVRP): tables, engine arrays, groups served, fleet rules, exact model refused");
 }

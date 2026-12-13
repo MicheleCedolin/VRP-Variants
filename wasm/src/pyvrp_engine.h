@@ -87,9 +87,14 @@ PvInstance *pv_instance_create_pd(int32_t numDepots,
 // Number of int64 fields per client in `clientExtra` of pv_instance_create_x():
 //   0 prize (cost of leaving the client unvisited)   1 required (1: must be visited, 0: optional)
 //   2 release time (a trip that serves the client cannot leave the depot before it)
+//   3 group (-1: none; otherwise the index of a client group; the clients of a group are mutually exclusive: exactly
+//     one of them is visited, as for the groups of PyVRP's reader, so a client in a group has required = 0; the groups
+//     are numbered 0 .. largest index)
+//   4 position of the client in its group (0, 1, ...; the order of the clients in the group is that of PyVRP's reader,
+//     which the search can depend on when alternatives tie); ignored for a client without a group
 // A client with required = 0 may be left out of every route; the solution cost then includes its prize
 // (cost = distance + fixed vehicle costs + prizes of the clients that are not visited), as in PyVRP.
-#define PV_CL_EXTRA 3
+#define PV_CL_EXTRA 5
 
 // Number of int64 fields per vehicle type in `vehicleExtra` of pv_instance_create_x():
 //   0 maxReloads (INT64_MAX: unlimited)   1 reloadDepots: bit d set = the vehicle may return to depot d in the middle

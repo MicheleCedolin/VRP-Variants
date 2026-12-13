@@ -470,6 +470,8 @@ PvInstance *buildInstance(int32_t numDepots,
                             Duration(depotData[3 * i + 2]));
 
     std::vector<Client> clients;
+    constexpr size_t unset = std::numeric_limits<size_t>::max();
+    std::vector<std::vector<size_t>> groupMembers;  // clients of every group, in the order of their position
     for (size_t i = 0; i != nc; ++i)
     {
         std::vector<Load> del, pick;
@@ -484,6 +486,25 @@ PvInstance *buildInstance(int32_t numDepots,
         bool const required = clientExtra ? clientExtra[PV_CL_EXTRA * i + 1] != 0 : true;
         Duration const release = clientExtra ? Duration(clientExtra[PV_CL_EXTRA * i + 2]) : Duration(0);
 
+        // Mutually exclusive client groups (GVRP): the group of the client, or -1.
+        std::optional<size_t> group;
+        if (clientExtra && clientExtra[PV_CL_EXTRA * i + 3] >= 0)
+        {
+            group = static_cast<size_t>(clientExtra[PV_CL_EXTRA * i + 3]);
+            if (*group >= nc)
+                throw std::invalid_argument("client group index out of range");
+            auto const pos = static_cast<size_t>(clientExtra[PV_CL_EXTRA * i + 4]);
+            if (pos >= nc)
+                throw std::invalid_argument("client group position out of range");
+            if (groupMembers.size() <= *group)
+                groupMembers.resize(*group + 1);
+            if (groupMembers[*group].size() <= pos)
+                groupMembers[*group].resize(pos + 1, unset);
+            if (groupMembers[*group][pos] != unset)
+                throw std::invalid_argument("two clients at the same position of a group");
+            groupMembers[*group][pos] = i;
+        }
+
         clients.emplace_back(nd + i,
                              del,
                              pick,
@@ -492,7 +513,18 @@ PvInstance *buildInstance(int32_t numDepots,
                              Duration(clientData[3 * i + 2]),
                              release,
                              prize,
-                             required);
+                             required,
+                             group);
+    }
+
+    // PyVRP's reader makes every group required (exactly one of its clients is visited).
+    std::vector<ClientGroup> groups;
+    for (auto &members : groupMembers)
+    {
+        for (auto const client : members)
+            if (client == unset)
+                throw std::invalid_argument("a client group has a gap in its positions");
+        groups.emplace_back(std::move(members), true);
     }
 
     std::vector<VehicleType> vehTypes;
@@ -594,7 +626,7 @@ PvInstance *buildInstance(int32_t numDepots,
                                                std::move(vehTypes),
                                                std::move(distMats),
                                                std::move(durMats),
-                                               std::vector<ClientGroup>{},
+                                               std::move(groups),
                                                std::move(shipments));
     return inst;
 }

@@ -33,7 +33,7 @@ int main(int argc, char **argv)
     }
 
     // First line: nd nc dims nvt [ns [nx [nvx]]]; ns (number of shipments) is optional and 0 when missing; nx is the
-    // number of extra fields after the pickups of every client (0, or PV_CL_EXTRA: prize, required, release time);
+    // number of extra fields after the pickups of every client (0, or PV_CL_EXTRA: prize, required, release time, group, position in the group);
     // nvx is the number of extra fields after the capacity of every vehicle type (0, or PV_VTX_FIELDS: maximum
     // number of reloads, reload depots, routing profile); with profiles the file holds one distance and one duration
     // matrix per profile

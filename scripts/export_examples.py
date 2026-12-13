@@ -121,7 +121,15 @@ EXAMPLES = [
      "with time windows. INFOR 39(3), 292-298. Instance as distributed with the PyVRP benchmark instances (its file "
      "states that it is based on that paper): four vehicle types, each of which may serve only some of the "
      "customers; distances scaled by 1000. The best-known value is the one listed with the instance.",
-     "", 1655420),
+     "10.1080/03155986.2001.11732443", 1655420),
+    ("M-n101-k10-C34-V4", "{inst}/GVRP/M-n101-k10-C34-V4.vrp", "round", "GVRP",
+     "M-n101-k10-C34-V4 (100 customers in 30 groups, one visit per group)",
+     "Bektas, T., Erdogan, G. and Roepke, S. (2011). Formulations and branch-and-cut algorithms for the generalized "
+     "vehicle routing problem. Transportation Science 45(3), 299-316. Instance as distributed with the PyVRP "
+     "benchmark instances (coordinates rounded to integers; groups with a single customer are left out as in "
+     "PyVRP's reader); its value is marked optimal there, citing Freitas, M., Silva, J. M. P. and Uchoa, E. (2023), "
+     "Computers & Operations Research 149, 106040.",
+     "10.1287/trsc.1100.0352", 458),
 ]
 
 MAX_VALUE = 1 << 44  # pyvrp.constants.MAX_VALUE, the distance PyVRP puts on the edges that break the VRPB order
@@ -170,8 +178,11 @@ def convert(spec, roots):
     data = pyvrp.read(path.format(**roots), round_func=rounding)
     if len(rest) > 1 and rest[1] is not None:
         data = spd_pickups(data, rest[1])
-    assert (data.num_profiles == 1 or variant == "SDVRPTW") and not data.num_groups
-    assert all(c.required == (c.prize == 0) for c in data.clients()), "a client is optional exactly when it has a prize"
+    assert data.num_profiles == 1 or variant == "SDVRPTW"
+    assert not data.num_groups or variant == "GVRP"
+    assert all(c.required == (c.prize == 0 and c.group is None) for c in data.clients()), \
+        "a client is optional exactly when it has a prize or is in a group"
+    assert all(g.required and g.mutually_exclusive and not c.prize for g in data.groups() for c in [data.clients()[k] for k in g.clients])
     nd, nc, ns, dims = data.num_depots, data.num_clients, data.num_shipments, data.num_load_dimensions
     nl = nd + nc + 2 * ns
 
@@ -242,7 +253,7 @@ def convert(spec, roots):
                            *[int(a) for a in sh.amount]] for sh in ships]} if ns else {}),
         # optional customers with prizes (PCVRPTW): PyVRP's reader makes a client with a prize optional and one without
         # required, which is the convention of the app (app/assets/model.js hasPrizes); the prizes are in distance units
-        **({"prize": [int(c.prize) for c in data.clients()]} if any(c.prize or not c.required for c in data.clients()) else {}),
+        **({"prize": [int(c.prize) for c in data.clients()]} if any(c.prize for c in data.clients()) else {}),
         # release times: a trip that serves a customer cannot leave the depot before its release time (time units)
         **({"release": [int(c.release_time) for c in data.clients()]} if any(c.release_time for c in data.clients()) else {}),
         # several trips per vehicle: per vehicle type the maximum number of reloads and the depots a vehicle may return
@@ -254,6 +265,10 @@ def convert(spec, roots):
                           num(v.unit_distance_cost), num(v.unit_duration_cost)]
                          for v in data.vehicle_types()],
         "capacity": [[int(c) for c in v.capacity] for v in data.vehicle_types()],
+        # client groups (GVRP): per group its customers (0-based), in PyVRP's order; exactly one is visited. A customer in
+        # a group is optional in PyVRP's data (required = False) and has no prize; the app derives that from the groups
+        # (app/assets/model.js hasGroups)
+        **({"groups": [list(g.clients) for g in data.groups()]} if data.num_groups else {}),
         # site-dependent vehicles: the customers each routing profile may serve (null: all) and the profile of every
         # vehicle type (app/assets/model.js hasProfiles)
         **({"allowed": allowed, "vehicleProfile": [v.profile for v in data.vehicle_types()]} if allowed else {}),

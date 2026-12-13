@@ -39,7 +39,7 @@
           <div class="cards" id="exampleCards" role="radiogroup" aria-label="Examples"></div>
         </div>
         <div id="boxCsv" hidden>
-          <p class="small">A table with one row per location: <code>x, y, demand</code> and optionally <code>ready, due, service</code> (time window and service time), <code>backhaul</code> (quantity the vehicle picks up at the customer), <code>prize</code> (the customer is optional; the prize is the cost of leaving it out) and <code>release</code> (time from which the goods are at the depot). The <b>first row is the depot</b>. A header row with these names is recognised.</p>
+          <p class="small">A table with one row per location: <code>x, y, demand</code> and optionally <code>ready, due, service</code> (time window and service time), <code>backhaul</code> (quantity the vehicle picks up at the customer), <code>prize</code> (the customer is optional; the prize is the cost of leaving it out) <code>release</code> (time from which the goods are at the depot) and <code>group</code> (customers with the same value form a group, and exactly one customer of every group is visited). The <b>first row is the depot</b>. A header row with these names is recognised.</p>
           <label class="fld">File <input type="file" id="csvFile" accept=".csv,.txt,text/csv,text/plain"></label>
           <label class="fld">or paste <textarea id="csvText" rows="5" spellcheck="false" placeholder="x,y,demand&#10;0,0,0&#10;12,5,3&#10;7,18,2"></textarea></label>
           <div class="row">
@@ -92,6 +92,7 @@
           <div><dt>Routes</dt><dd id="fRoutes">–</dd></div>
           <div id="fSkippedBox" hidden><dt>Customers not visited</dt><dd id="fSkipped">–</dd></div>
           <div id="fPrizeBox" hidden><dt>Prizes not collected</dt><dd id="fPrize">–</dd></div>
+          <div id="fGroupsBox" hidden><dt>Groups served</dt><dd id="fGroups">–</dd></div>
           <div><dt>Iterations</dt><dd id="fIter">–</dd></div>
           <div><dt>Time</dt><dd id="fTime">–</dd></div>
           <div><dt>Gap to best known</dt><dd id="fGap">–</dd></div>

@@ -144,6 +144,19 @@ jobs:
           .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
             --instance $I/PR01.vrp $I/PR05.vrp --round exact --seeds 1 2 --iters 1000 --open 2>&1 | tee -a build/parity-native.log
 
+      - name: Engine parity with client groups (GVRP)
+        run: |
+          set -o pipefail
+          I=instances-src/GVRP
+          # exactly one customer of every group is visited; the order of the customers inside a group is passed on to the
+          # engine (PyVRP's order, not the order of the customer index); coordinates are integers, so plain rounding
+          .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+            --instance $I/M-n101-k10-C34-V4.vrp $I/M-n151-k12-C76-V6.vrp $I/G-n262-k25-C88-V9.vrp $I/L-560-C113-R5.vrp \
+            --round round --seeds 1 2 --iters 1000 2>&1 | tee -a build/parity-native.log
+          # open routes
+          .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+            --instance $I/M-n101-k10-C34-V4.vrp $I/M-n200-k16-C100-V8.vrp --round round --seeds 1 2 --iters 1000 --open 2>&1 | tee -a build/parity-native.log
+
       - name: Install Emscripten
         run: |
           set -o pipefail
@@ -176,7 +189,8 @@ jobs:
             $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp $D/SmallVRPSPD.vrp \
             $D/OkSmallPrizes.txt instances-src/PCVRPTW/C1_10_1.vrp \
             $D/OkSmallMultipleReloadDepots.txt instances-src/MTVRPTWR/C201R0.25.vrp \
-            instances-src/SDVRPTW/PR01.vrp instances-src/SDVRPTW/PR02.vrp 2>&1 | tee build/parity-wasm.log
+            instances-src/SDVRPTW/PR01.vrp instances-src/SDVRPTW/PR02.vrp \
+            instances-src/GVRP/M-n101-k10-C34-V4.vrp instances-src/GVRP/G-n262-k25-C88-V9.vrp 2>&1 | tee build/parity-wasm.log
 
       - name: App engine layer in Node (sliced session == one-shot == native)
         run: |

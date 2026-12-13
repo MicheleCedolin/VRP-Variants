@@ -99,8 +99,13 @@ def fleet_first(data: pyvrp.ProblemData, m_scale: float = 1.0) -> pyvrp.ProblemD
 def export(data: pyvrp.ProblemData, path: str) -> None:
     if data.num_profiles > 1 and data.num_shipments:
         raise ValueError("routing profiles are only supported without pickup and delivery shipments")
-    if data.num_groups:
-        raise ValueError("client groups are not supported yet")
+    for g in data.groups():
+        # PyVRP's reader makes every group required and mutually exclusive; the engine builds the groups the same way
+        # (clients of a group in the order of PyVRP's group, which the search can depend on)
+        if not g.required or not g.mutually_exclusive:
+            raise ValueError("only required mutually exclusive client groups are supported")
+    if sorted({c.group for c in data.clients() if c.group is not None}) != list(range(data.num_groups)):
+        raise ValueError("client groups must be numbered 0 .. n-1 and every one needs a client")
 
     dims = data.num_load_dimensions
     nd, nc, ns = data.num_depots, data.num_clients, data.num_shipments
@@ -116,20 +121,21 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
     assert sorted(order) == list(range(data.num_locations)), "locations are not a permutation"
     locs = data.locations()
 
-    # Optional clients with prizes and release times: every client row ends with prize, required and release time
-    # (header field 6 = 3). Reloading at depots and routing profiles (site-dependent vehicles): every vehicle type row
+    # Optional clients with prizes, release times and client groups: every client row ends with prize, required,
+    # release time, group (-1: none) and position in the group (header field 6 = 5). Reloading at depots and routing profiles (site-dependent vehicles): every vehicle type row
     # ends with the maximum number of reloads, a bit mask of the reload depots and the routing profile (header field
     # 7 = 3); the file then holds one distance and one duration matrix per profile. See PV_CL_EXTRA and PV_VTX_FIELDS
     # in pyvrp_engine.h.
     int64_max = 2**63 - 1
     if nd > 63:
         raise ValueError("reload depots are a bit mask: at most 63 depots")
-    extra = any(c.prize or not c.required or c.release_time for c in data.clients())
+    position = {c: k for g in data.groups() for k, c in enumerate(g.clients)}
+    extra = any(c.prize or not c.required or c.release_time or c.group is not None for c in data.clients())
     reloads = any(v.reload_depots for v in data.vehicle_types())
     profiles = data.num_profiles > 1
     head = f"{nd} {nc} {dims} {data.num_vehicle_types} {ns}"
     if extra or reloads or profiles:
-        head += " 3" if extra else " 0"
+        head += " 5" if extra else " 0"
     if reloads or profiles:
         head += " 3"
     lines = [head]
@@ -138,12 +144,10 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
     for depot in data.depots():
         lines.append(f"{depot.tw_early} {depot.tw_late} {depot.service_duration}")
 
-    for c in data.clients():
-        if c.group is not None:
-            raise ValueError("client groups are not supported")
+    for idx, c in enumerate(data.clients()):
         row = [c.service_duration, c.tw_early, c.tw_late, *c.delivery, *c.pickup]
         if extra:
-            row += [c.prize, int(c.required), c.release_time]
+            row += [c.prize, int(c.required), c.release_time, -1 if c.group is None else c.group, position.get(idx, 0)]
         lines.append(" ".join(map(str, row)))
 
     for v in data.vehicle_types():

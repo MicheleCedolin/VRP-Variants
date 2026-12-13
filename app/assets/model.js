@@ -102,13 +102,14 @@ export function buildMatrices(doc) {
 // has a fixed cost of its own (with fixed costs the order would only be approximate).
 // scripts/export_instance.py fleet_first() computes the same number for the Python parity tests.
 export function canFleetFirst(doc) {
-  return doc.vehicleTypes.every((v) => v[3] === 0) && !hasBackhaulRule(doc) && !hasPrizes(doc) && !hasReloads(doc) && !hasProfiles(doc);
+  return doc.vehicleTypes.every((v) => v[3] === 0) && !hasBackhaulRule(doc) && !hasPrizes(doc) && !hasReloads(doc) && !hasProfiles(doc) && !hasGroups(doc);
 }
 
 // Why "fewer vehicles first" is not offered, for the note under the box ("" when it is offered).
 export function fleetFirstBlocker(doc) {
   if (hasBackhaulRule(doc)) return "Not offered for this instance: the rule that deliveries come before pickups is built from very large distances, which would make the extra cost per vehicle too large for the search.";
   if (hasPrizes(doc)) return "Not offered for this instance: its customers are optional, so the objective also contains the prizes of the customers that are not visited, and the extra cost per vehicle could no longer be told apart from them.";
+  if (hasGroups(doc)) return "Not offered for this instance: only one customer of every group is visited, and the extra cost per vehicle (larger than the cost of serving every customer on a route of its own) has not been checked for that case.";
   if (hasReloads(doc)) return "Not offered for this instance: its vehicles make several trips, and the extra cost per vehicle (larger than the cost of serving every customer on a route of its own) has not been checked for that case.";
   if (hasProfiles(doc)) return "Not offered for this instance: its vehicle types may serve only some of the customers, and the extra cost per vehicle (larger than the cost of serving every customer on a route of its own) has not been checked for that case.";
   if (!doc.vehicleTypes.every((v) => v[3] === 0)) return "Not offered for this instance: its vehicles have fixed costs, which already weigh the fleet size against the distance.";
@@ -146,8 +147,8 @@ export function limitFleet(doc, k) {
 // Fewest vehicles that the load alone needs: per load dimension the total delivery, and the total pickup, over the
 // capacity, rounded up. 0 when this cannot be said (pickup and delivery requests, an unlimited capacity).
 export function minVehicles(doc) {
-  // optional customers, or several trips per vehicle: the load gives no bound
-  if (numShipments(doc) || !canLimitFleet(doc) || hasPrizes(doc) || hasReloads(doc)) return 0;
+  // optional customers, customer groups or several trips per vehicle: the load gives no bound
+  if (numShipments(doc) || !canLimitFleet(doc) || hasPrizes(doc) || hasReloads(doc) || hasGroups(doc)) return 0;
   let lb = 1;
   for (let d = 0; d < doc.dims; d++) {
     const cap = doc.capacity[0][d];
@@ -217,6 +218,31 @@ export function hasPrizes(doc) {
   return Boolean(doc) && Array.isArray(doc.prize) && doc.prize.some((p) => p > 0);
 }
 
+// Client groups (GVRP; PyVRP: mutually exclusive groups, as read from MUTUALLY_EXCLUSIVE_GROUP_SECTION): doc.groups =
+// one list of customers (0-based) per group, in the order of PyVRP's groups; exactly one customer of every group is
+// visited, and a customer that is in no group is always visited (unless it has a prize).
+export function hasGroups(doc) {
+  return Boolean(doc) && Array.isArray(doc.groups) && doc.groups.length > 0;
+}
+
+// The group of every customer (-1: none) and its position in the group (the order of the group matters for the
+// search when alternatives tie).
+export function groupIndex(doc) {
+  const group = new Array(doc.nc).fill(-1), position = new Array(doc.nc).fill(0);
+  (doc.groups || []).forEach((members, g) => members.forEach((c, k) => { group[c] = g; position[c] = k; }));
+  return { group, position };
+}
+
+// How the groups are served: the number of groups, the groups that exactly one of the routes' customers belongs to
+// (all of them in a feasible solution), and the customers visited.
+export function groupsServed(doc, routes) {
+  const { group } = groupIndex(doc);
+  const per = new Array((doc.groups || []).length).fill(0);
+  let visited = 0;
+  for (const r of routes) for (const c of r.visits) if (c >= 0 && c < doc.nc) { visited++; if (group[c] >= 0) per[group[c]]++; }
+  return { groups: per.length, served: per.filter((k) => k === 1).length, visited };
+}
+
 // The numbers (1-based, as in the route table) of the customers that no route visits.
 export function notVisited(doc, routes) {
   const seen = new Set();
@@ -280,6 +306,7 @@ function buildClosedMatrices(doc, m) {
 export function docToArrays(doc) {
   const { nd, nc, dims } = doc;
   const { profiles } = buildMatrices(doc);
+  const grp = groupIndex(doc);
   const m = doc.fleetFirst ? vehicleCost(doc) : 0;
   const types = doc.vehicleTypes.map((v) => (m ? [v[0], v[1], v[2], v[3] + m, ...v.slice(4)] : v));
   return {
@@ -296,11 +323,12 @@ export function docToArrays(doc) {
     cap: doc.capacity.flat().map(big),
     // the matrices of every routing profile, one after the other (all distance matrices, then all duration matrices)
     dist: profiles.flatMap((m) => m.dist).map(big), dur: profiles.flatMap((m) => m.dur).map(big),
-    // per customer: prize, required (0 for a customer with a prize), release time; empty when none of them is used
-    extra: hasPrizes(doc) || hasRelease(doc)
+    // per customer: prize, required (0 for a customer with a prize or in a group), release time, group (-1: none) and
+    // position in the group; empty when none of them is used
+    extra: hasPrizes(doc) || hasRelease(doc) || hasGroups(doc)
       ? Array.from({ length: nc }, (_, c) => {
         const p = doc.prize ? doc.prize[c] : 0;
-        return [p, p > 0 ? 0 : 1, doc.release ? doc.release[c] : 0];
+        return [p, p > 0 || grp.group[c] >= 0 ? 0 : 1, doc.release ? doc.release[c] : 0, grp.group[c], grp.position[c]];
       }).flat().map(big)
       : [],
     // per vehicle type: maximum number of reloads, the reload depots as a bit mask, the routing profile; empty when
@@ -327,6 +355,7 @@ export function features(doc) {
   else if (doc.pickup.some((p, i) => p.some((v) => v > 0) && doc.delivery[i].some((v) => v > 0))) tags.push("simultaneous pickup and delivery");
   else if (doc.pickup.some((p) => p.some((v) => v > 0))) tags.push("pickups");
   if (hasPrizes(doc)) tags.push("optional customers with prizes");
+  if (hasGroups(doc)) tags.push("one customer per group");
   if (hasRelease(doc)) tags.push("release times");
   if (hasReloads(doc)) tags.push("several trips per vehicle");
   if (hasProfiles(doc)) tags.push("site-dependent vehicles");
@@ -347,7 +376,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
 
   const sep = [";", "\t", ","].find((s) => lines[0].includes(s)) ?? ",";
   const rows = lines.map((l) => l.split(sep).map((c) => c.trim()));
-  let col = { x: 0, y: 1, demand: 2, ready: 3, due: 4, service: 5, backhaul: -1, prize: -1, release: -1 };
+  let col = { x: 0, y: 1, demand: 2, ready: 3, due: 4, service: 5, backhaul: -1, prize: -1, release: -1, group: -1 };
   if (rows[0].some((c) => c !== "" && Number.isNaN(Number(c)))) {
     const head = rows.shift().map((c) => c.toLowerCase());
     const find = (...names) => head.findIndex((h) => names.includes(h));
@@ -360,6 +389,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
       backhaul: find("backhaul", "pickup", "pick_up"),
       prize: find("prize", "prizes", "profit", "reward"),
       release: find("release", "release_time", "release_date"),
+      group: find("group", "cluster", "group_id"),
     };
     if (col.x < 0 || col.y < 0 || col.demand < 0)
       throw new Error("The header must contain x, y and demand columns.");
@@ -374,7 +404,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
   const opt = (r, k, dflt) => (k >= 0 && r[k] !== undefined && r[k] !== "" ? Number(r[k]) : dflt);
   const t = (v) => (v === INF ? INF : Math.trunc(v * scale));
 
-  const x = [], y = [], client = [], delivery = [], pickup = [], prize = [], release = [];
+  const x = [], y = [], client = [], delivery = [], pickup = [], prize = [], release = [], groupOf = [];
   let depot = null;
   rows.forEach((r, i) => {
     const line = i + 1;
@@ -403,8 +433,18 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
       const rl = opt(r, col.release, 0);
       if (Number.isNaN(rl) || rl < 0) throw new Error(`Row ${line}: the release time must be a number that is not negative.`);
       release.push(t(rl));
+      groupOf.push(col.group >= 0 && r[col.group] !== undefined ? r[col.group] : "");
     }
   });
+
+  // Customer groups: customers with the same (non-empty) group value are one group, in the order of the rows; exactly one
+  // of them is visited. A group of a single customer is no choice, so that customer is simply required (as in PyVRP's reader).
+  const byId = new Map();
+  groupOf.forEach((g, c) => { if (g !== "") byId.set(g, [...(byId.get(g) || []), c]); });
+  const groups = [...byId.values()].filter((m) => m.length > 1);
+  groups.forEach((m) => m.forEach((c) => {
+    if (prize[c] > 0) throw new Error(`Row ${c + 2}: a customer in a group cannot have a prize (exactly one customer of every group is visited).`);
+  }));
 
   const nc = client.length;
   const anyBack = pickup.some((p) => p[0] > 0);
@@ -421,6 +461,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
     depot: [depot], client, delivery, pickup,
     ...(prize.some((p) => p > 0) ? { prize } : {}),
     ...(release.some((r) => r > 0) ? { release } : {}),
+    ...(groups.length ? { groups } : {}),
     vehicleTypes: [[fleet, 0, 0, 0, depot[0], depot[1], INF, INF, 1, 0]],
     capacity: [[Math.round(capacity)]],
     ...(reload ? { vehicleReload: [[INF, [0]]] } : {}),

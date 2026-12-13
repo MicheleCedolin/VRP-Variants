@@ -15,8 +15,8 @@ const { default: createVrpEngine } = await import(pathToFileURL(path.resolve(mod
 const M = await createVrpEngine();
 
 // ---- parse the plain-text instance (same format as native_solve.cpp)
-// first line: nd nc dims nvt [ns [nx [nvx]]]  (ns = number of pickup-and-delivery requests, optional; nx = 3 when every
-// client row ends with prize, required and release time; nvx = 3 when every vehicle type ends with the maximum number
+// first line: nd nc dims nvt [ns [nx [nvx]]]  (ns = number of pickup-and-delivery requests, optional; nx = 5 when every
+// client row ends with prize, required, release time, client group (-1: none) and position in the group; nvx = 3 when every vehicle type ends with the maximum number
 // of reloads, the reload depots and the routing profile; with profiles one matrix pair per profile)
 const text = readFileSync(instPath, "utf8");
 const eol = text.indexOf("\n");

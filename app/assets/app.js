@@ -1,6 +1,6 @@
 // Main thread: instance selection, controls, the solving worker, live results.
 import "./offline.js";
-import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, canOpen, openBlocker, canLimitFleet, limitFleetBlocker, limitFleet, minVehicles, splitFleetCost, fleetFirstCost, visitLabel, hasPrizes, hasRelease, hasReloads, uncollected, notVisited } from "./model.js";
+import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, canOpen, openBlocker, canLimitFleet, limitFleetBlocker, limitFleet, minVehicles, splitFleetCost, fleetFirstCost, visitLabel, hasPrizes, hasRelease, hasReloads, hasGroups, groupsServed, uncollected, notVisited } from "./model.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
 import { count } from "./count.js";
 import { checkExact, buildModel, writeLP } from "./exact.js";
@@ -115,6 +115,7 @@ function refresh() {
     ...(hasReloads(doc) ? [el("div", {}, `A vehicle may return to the depot to reload and make several trips: the capacity holds per trip${hasRelease(doc) ? ", and a trip cannot leave the depot before the release time of the customers it serves" : ""}.`)]
       : hasRelease(doc) ? [el("div", {}, "A trip cannot leave the depot before the release time of the customers it serves.")] : []),
     ...(hasPrizes(doc) ? [el("div", {}, "The objective is the distance plus the prizes of the customers that are not visited: a customer is worth visiting when the detour costs less than its prize.")] : []),
+    ...(hasGroups(doc) ? [el("div", {}, `The customers are in ${fmt(doc.groups.length)} groups: exactly one customer of every group is visited, and the search chooses which. ${fmt(doc.nc - doc.groups.reduce((s, m) => s + m.length, 0))} customers are in no group and are always visited.`)] : []),
   );
 
   const refs = $("refs");
@@ -134,8 +135,9 @@ function refresh() {
 }
 
 function resetResults() {
-  for (const id of ["fCost", "fDist", "fRoutes", "fIter", "fTime", "fGap", "fSkipped", "fPrize"]) $(id).textContent = "–";
+  for (const id of ["fCost", "fDist", "fRoutes", "fIter", "fTime", "fGap", "fSkipped", "fPrize", "fGroups"]) $(id).textContent = "–";
   for (const id of ["fSkippedBox", "fPrizeBox"]) $(id).hidden = !hasPrizes(state.doc);
+  $("fGroupsBox").hidden = !hasGroups(state.doc);
   $("dlBtn").disabled = true;
   $("routesBox").hidden = true;
 }
@@ -287,6 +289,10 @@ function renderRoutes(res, figures = true) {
       $("fSkipped").textContent = `${fmt(u.count)} of ${fmt(doc.nc)}`;
       $("fPrize").textContent = scaled(u.prize, doc.scale);
     }
+    if (hasGroups(doc)) {
+      const g = groupsServed(doc, res.routes);
+      $("fGroups").textContent = `${fmt(g.served)} of ${fmt(g.groups)}`;
+    }
   }
   const colours = drawMap($("map"), doc, res.routes, doc.open);
 
@@ -314,7 +320,7 @@ function finish(msg) {
   const res = msg.result;
   state.result = res.feasible ? res : state.result;
   const text = res.feasible
-    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations. Best objective ${scaled(shown(msg.cost, doc), doc.scale)} with ${res.routes.length} routes${hasPrizes(doc) ? `, ${fmt(doc.nc - uncollected(doc, res.routes).count)} of ${fmt(doc.nc)} customers visited` : ""}.`
+    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations. Best objective ${scaled(shown(msg.cost, doc), doc.scale)} with ${res.routes.length} routes${hasPrizes(doc) ? `, ${fmt(doc.nc - uncollected(doc, res.routes).count)} of ${fmt(doc.nc)} customers visited` : hasGroups(doc) ? `, ${fmt(groupsServed(doc, res.routes).visited)} of ${fmt(doc.nc)} customers visited (one per group)` : ""}.`
     : `No feasible solution after ${sec(msg.elapsed)}. Try a longer time limit${doc.id === "custom" ? ", more vehicles or a larger capacity" : ""}.`;
   setStatus(text, !res.feasible);
   announce(text);
@@ -381,6 +387,8 @@ function download() {
     distance: result.distance,
     ...(hasPrizes(doc) ? { optionalCustomers: { notVisited: notVisited(doc, result.routes), prizesNotCollected: uncollected(doc, result.routes).prize,
                                                 note: "The objective is the distance plus the prizes of the customers that are not visited (in solver units)." } } : {}),
+    ...(hasGroups(doc) ? { customerGroups: { groups: doc.groups.length, groupsServed: groupsServed(doc, result.routes).served,
+                                             note: "Exactly one customer of every group is visited." } } : {}),
     note: "Costs are integers in the instance's solver units; divide by 'scale' for the usual units. 'customers' are numbered 1..n in instance order; with pickup-and-delivery requests, P3 is the pickup and D3 the delivery of request 3.",
     routes: result.routes.map((r) => ({ vehicleType: r.vehicleType + 1, customers: r.visits.map((c) => (c >= 0 && c < doc.nc ? c + 1 : visitLabel(doc, c))) })),
   };
