@@ -234,7 +234,7 @@ jobs:
           # engine through app/assets/latency-run.js (the page's own code) as native process and as WebAssembly in Node
           node wasm/test/latency.test.mjs app --ccvrp ccvrp-src --bin build/latency-native/llrp_fast --wasm build/latency-wasm 2>&1 | tee build/latency-test.log
           # equal-conditions check of the engine on the CMT instances, independent of the app: valid routes, objective, gap
-          scripts/ci_latency_check.sh build/latency-native/llrp_fast ccvrp-src 2>&1 | tee -a build/latency-test.log
+          PYTHON="$PWD/.venv/bin/python" scripts/ci_latency_check.sh build/latency-native/llrp_fast ccvrp-src 2>&1 | tee -a build/latency-test.log
 
       - name: Bundled examples are reproducible from the original instance files
         continue-on-error: true
