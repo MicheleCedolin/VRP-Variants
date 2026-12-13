@@ -52,7 +52,7 @@ through `app/assets/latency-run.js`, the code the page uses, as a native process
 
 ## Exact solution of small instances (VRPTW and PDPTW)
 
-The "Exact solution" card of the app solves a mixed-integer model of the VRPTW (two-index vehicle-flow formulation of Kallehauge et al. 2005) or of the PDPTW (PDPTW1 of Ropke, Cordeau and Laporte 2007, with the precedence inequalities replaced by a flow of one unit from every pickup to its delivery) with [HiGHS](https://highs.dev) in the browser, for up to 50 customers or 25 requests. It shows the lower bound and the gap, can start from the PyVRP solution and writes the model as an LP file. The formulas and the checks are on the Learn page (section "Exact solution"); the code is `app/assets/exact.js`.
+The "Exact solution" card of the app solves a mixed-integer model of the VRPTW (two-index vehicle-flow formulation: the network-flow model of Kallehauge et al. 2005 with the vehicle index summed out) or of the PDPTW (PDPTW1 of Ropke, Cordeau and Laporte 2007, with the precedence inequalities replaced by a flow of one unit from every pickup to its delivery) with [HiGHS](https://highs.dev) in the browser, for up to 50 customers or 25 requests. It shows the lower bound and the gap, can start from the PyVRP solution and writes the model as an LP file. The formulas and the checks are on the Learn page (section "Exact solution"); the code is `app/assets/exact.js`.
 
 ```bash
 node wasm/test/exact.test.mjs app --long --lp-dir=build/lp   # brute-force enumeration vs the model, 64 random instances

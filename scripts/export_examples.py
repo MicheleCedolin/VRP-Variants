@@ -58,9 +58,10 @@ EXAMPLES = [
      "", 828937),
     ("X-n101-50-k13", "{tests}/X-n101-50-k13.vrp", "round", "VRPB",
      "X-n101-50-k13 (100 customers, backhauls)",
-     "Queiroga, E. et al. (2020). On the exact solution of vehicle routing problems with backhauls. "
-     "European Journal of Operational Research 287(1), 76-89. Built on the X set of Uchoa et al. (2017).",
-     "10.1016/j.ejor.2020.04.047", None),
+     "Queiroga, E., Frota, Y., Sadykov, R., Subramanian, A., Uchoa, E. and Vidal, T. (2020). On the exact solution of vehicle routing problems with backhauls. "
+     "European Journal of Operational Research 287(1), 76-89. Built on the X set of Uchoa et al. (2017). The best-known "
+     "value is the optimum proved by Queiroga et al. (2020).",
+     "10.1016/j.ejor.2020.04.047", 19033),
     ("C101-25", "{inst}/VRPTW/Solomon/C101.vrp", "dimacs", "VRPTW",
      "Solomon C101, first 25 customers (time windows, solved exactly)",
      "Solomon, M. M. (1987). Algorithms for the vehicle routing and scheduling problems with time window "
@@ -103,15 +104,15 @@ EXAMPLES = [
      "C1_10_1 (1000 customers, optional with prizes, time windows)",
      "Prize-collecting instance of the PyVRP benchmark instances, based on the GH1000 instances (Gehring and "
      "Homberger). The prize of a customer is max(h q, 1), q its demand and h drawn uniformly from [0.75, 2.25], "
-     "the procedure of Bulhoes, T. et al. (2018), European Journal of Operational Research 265(2), 544-558; see also "
-     "Stenger, A. et al. (2013), EURO Journal on Transportation and Logistics 2(1-2), 57-87. The objective is the "
+     "the procedure of Bulhoes, T., Ha, M. H., Martinelli, R. and Vidal, T. (2018), European Journal of Operational Research 265(2), 544-558; see also "
+     "Stenger, A., Schneider, M. and Goeke, D. (2013), EURO Journal on Transportation and Logistics 2(1-2), 57-87. The objective is the "
      "distance plus the prizes of the customers that are not visited; the best-known value is the one listed with "
      "the instance.",
      "10.1007/s13676-013-0022-4", 245391),
     ("C201R0.25", "{inst}/MTVRPTWR/C201R0.25.vrp", "dimacs", "MTVRPTWR",
      "C201R0.25 (100 customers, several trips per vehicle, release times)",
      "Multi-trip VRP with time windows and release dates instance of the PyVRP benchmark instances, from Yang, Y. "
-     "(2023), Transportation Science 57(1), 230-251, and Yang, Y. (2024), Operations Research. It is based on "
+     "(2023), Transportation Science 57(1), 230-251, and Yang, Y. (2025), Operations Research 73(3), 1184-1207. It is based on "
      "Solomon's C201 with another number of vehicles and another capacity; a vehicle may return to the depot to "
      "reload, and the release times were generated following Cattaruzza, D., Absi, N. and Feillet, D. (2016), "
      "Transportation Science 50(2), 676-693. The best-known value is the one listed with the instance.",

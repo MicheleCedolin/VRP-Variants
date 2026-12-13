@@ -7,8 +7,10 @@
 // split into a start s and an end e.
 //
 // VRPTW (customers with demand q_v >= 0, time windows [e_v, l_v], service s_v, capacity Q, K vehicles):
-// two-index vehicle-flow model with time and load variables, as in Kallehauge, Larsen, Madsen and Solomon (2005),
-// section 3 (see also Desrochers, Desrosiers and Solomon 1992 for the three-index origin of the model).
+// two-index vehicle-flow model with time and load variables: the vehicle-indexed network-flow model of Kallehauge, Larsen,
+// Madsen and Solomon (2005), chapter 3, section 2, with the vehicle index summed out (the vehicles are identical), and the
+// big-M load constraints of Ropke, Cordeau and Laporte (2007), equations 12 and 13. (Desrochers, Desrosiers and Solomon 1992
+// is a set partitioning model solved by column generation, not this one.)
 //   min  sum_(i,j) c_ij x_ij
 //   sum_j x_ij = 1,  sum_j x_ji = 1                         every node has one successor and one predecessor
 //   B_j >= B_i + s_i + t_ij - M_ij (1 - x_ij)               time propagation, M_ij = max(0, l_i + s_i + t_ij - e_j)
