@@ -111,7 +111,10 @@ try {
 
   // ---- 1b. open routes (tick box): objective equals the native engine with zero return distances;
   //         the map draws no return leg; for a plain CVRP the objective is the sum of the open route lengths
-  await page.click("#openRoutes");
+  // (the first example, not the one left from before: the last one does not offer open routes)
+  await (await page.$$(".card"))[0].click();
+  await page.waitForFunction("document.querySelectorAll('.card')[0].getAttribute('aria-checked') === 'true' && !document.getElementById('solveBtn').disabled", { timeout: 10000 });
+  await page.$eval("#openRoutes", (e) => { if (!e.checked) e.click(); });
   await page.waitForFunction("/open routes/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
   for (let i = 0; i < index.length; i++) {
     const ex = index[i];
@@ -230,8 +233,9 @@ try {
     }
     await (await page.$$(".card"))[0].click();
     await page.waitForFunction("document.querySelectorAll('.card')[0].getAttribute('aria-checked') === 'true' && !document.getElementById('solveBtn').disabled", { timeout: 10000 });
-    await page.click("#fleetFirst");
-    if (combo === "open+fleet") await page.click("#openRoutes");
+    // untick what is ticked (the last example does not offer the options, which clears the ticks)
+    await page.$eval("#fleetFirst", (e) => { if (e.checked) e.click(); });
+    if (combo === "open+fleet") await page.$eval("#openRoutes", (e) => { if (e.checked) e.click(); });
   }
   await setVal("#maxIter", "");
 
