@@ -20,6 +20,7 @@ on:
       - "app/**"
       - "scripts/export_examples.py"
       - "scripts/export_instance.py"
+      - "scripts/latency_tools.py"
       - "scripts/parity.py"
       - "scripts/ci_app_parity.sh"
       - "scripts/make_sw.py"
@@ -43,6 +44,8 @@ jobs:
     env:
       # Pinned after the first successful run (it resolved "latest" to 7.0.5).
       EMSDK_VERSION: "7.0.5"
+      # The CCVRP data repository (instances, published solutions) the latency examples and tests are built from.
+      CCVRP_COMMIT: "0a00d7c7355a8650e0363bec7ee774cb4571df58"
     steps:
       - uses: actions/checkout@v4
 
@@ -56,6 +59,21 @@ jobs:
           test "$(git -C pyvrp-src rev-parse HEAD)" = "$PYVRP_COMMIT"
           git clone --depth 1 https://github.com/PyVRP/Instances.git instances-src
           g++ --version | head -1 | tee build/gcc-version.txt
+
+      - name: Fetch the CCVRP data (latency problem: instances and published solutions)
+        run: |
+          set -o pipefail
+          git init -q ccvrp-src
+          git -C ccvrp-src fetch -q --depth 1 https://github.com/MicheleCedolin/CCVRP.git "$CCVRP_COMMIT"
+          git -C ccvrp-src checkout -q FETCH_HEAD
+          test "$(git -C ccvrp-src rev-parse HEAD)" = "$CCVRP_COMMIT"
+
+      - name: Latency engine, vendored sources unchanged and native build
+        run: |
+          set -o pipefail
+          # the two files are copies of the LLRP research repository (see wasm/latency/PROVENANCE.md)
+          ( cd wasm/latency && sha256sum -c SHA256SUMS ) 2>&1 | tee build/latency-hash.log
+          wasm/latency/build.sh native build/latency-native 2>&1 | tee build/latency-native.log
 
       - name: Native reference build
         run: |
@@ -172,6 +190,13 @@ jobs:
           PYVRP_SRC="$PWD/pyvrp-src" wasm/build.sh wasm build/wasm 2>&1 | tee build/wasm.log
           ls -l build/wasm | tee build/wasm-files.txt
 
+      - name: Latency engine, WebAssembly build
+        run: |
+          set -o pipefail
+          source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
+          wasm/latency/build.sh wasm build/latency-wasm 2>&1 | tee build/latency-wasm.log
+          ls -l build/latency-wasm | tee build/latency-wasm-files.txt
+
       - name: Node smoke test (WASM must equal native)
         run: |
           set -o pipefail
@@ -197,15 +222,25 @@ jobs:
           set -o pipefail
           source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
           mkdir -p app/assets/engine
-          cp build/wasm/vrp_engine.mjs build/wasm/vrp_engine.wasm app/assets/engine/
+          cp build/wasm/vrp_engine.mjs build/wasm/vrp_engine.wasm build/latency-wasm/latency_engine.mjs build/latency-wasm/latency_engine.wasm app/assets/engine/
           PYTHON="$PWD/.venv/bin/python" scripts/ci_app_parity.sh \
             build/native/native_solve app 1000 build/app-expected.json instances-src pyvrp-src/tests/data 2>&1 | tee build/parity-app.log
+
+      - name: Latency problem, model and engine (native and WebAssembly) against the published solutions
+        run: |
+          set -o pipefail
+          source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
+          # the evaluator and the examples against the original files and the published solutions of Zou et al. (2024); the
+          # engine through app/assets/latency-run.js (the page's own code) as native process and as WebAssembly in Node
+          node wasm/test/latency.test.mjs app --ccvrp ccvrp-src --bin build/latency-native/llrp_fast --wasm build/latency-wasm 2>&1 | tee build/latency-test.log
+          # equal-conditions check of the engine on the CMT instances, independent of the app: valid routes, objective, gap
+          scripts/ci_latency_check.sh build/latency-native/llrp_fast ccvrp-src 2>&1 | tee -a build/latency-test.log
 
       - name: Bundled examples are reproducible from the original instance files
         continue-on-error: true
         run: |
           set -o pipefail
-          .venv/bin/python -I scripts/export_examples.py --out build/examples-regen --instances instances-src --tests pyvrp-src/tests/data 2>&1 | tail -3
+          .venv/bin/python -I scripts/export_examples.py --out build/examples-regen --instances instances-src --tests pyvrp-src/tests/data --ccvrp ccvrp-src 2>&1 | tail -3
           diff -r build/examples-regen app/examples > build/examples-diff.log 2>&1 && echo "identical" | tee build/examples-diff.log || { echo "DIFFERENT (see log)"; head -20 build/examples-diff.log; }
 
       - name: Browser app in headless Chrome
@@ -298,8 +333,14 @@ jobs:
             echo "## browser app"
             echo
             echo "- examples vs original files: $(head -1 build/examples-diff.log 2>/dev/null || echo n/a)"
+            echo "- latency engine sources: $(tail -2 build/latency-hash.log 2>/dev/null | tr '\n' ' ' || echo n/a)"
+            echo "- CCVRP data commit: $CCVRP_COMMIT"
             echo '```'
             tail -n 30 build/parity-app.log 2>/dev/null || echo "(missing)"
+            echo '```'
+            echo "latency problem:"
+            echo '```'
+            tail -n 40 build/latency-test.log 2>/dev/null || echo "(missing)"
             echo '```'
             echo '```'
             cat build/count-test.log 2>/dev/null
@@ -342,7 +383,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/build/report.md" "reports/wasm-build-${{ github.run_number }}.md"
           cp "$GITHUB_WORKSPACE/build/report.md" reports/latest.md
           # latest engine build and UI screenshots, for looking at the app locally
-          cp "$GITHUB_WORKSPACE"/build/wasm/vrp_engine.mjs "$GITHUB_WORKSPACE"/build/wasm/vrp_engine.wasm artifacts/ 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE"/build/wasm/vrp_engine.mjs "$GITHUB_WORKSPACE"/build/wasm/vrp_engine.wasm "$GITHUB_WORKSPACE"/build/latency-wasm/latency_engine.mjs "$GITHUB_WORKSPACE"/build/latency-wasm/latency_engine.wasm artifacts/ 2>/dev/null || true
           cp "$GITHUB_WORKSPACE"/build/ui/*.png "$GITHUB_WORKSPACE"/build/ui/ui-report.json "$GITHUB_WORKSPACE"/build/ui/ui-exact-report.json reports/ui/ 2>/dev/null || true
           git add reports artifacts
           git commit -q -m "wasm-build report #${{ github.run_number }}"

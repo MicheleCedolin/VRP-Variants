@@ -54,6 +54,7 @@
           </label>
           <label class="chk"><input type="checkbox" id="csvBackhaul" checked> Deliveries before pickups on a route (backhauls, only with a <code>backhaul</code> column). Untick it for simultaneous pickup and delivery: a customer may then have both a demand and a pickup quantity.</label>
           <label class="chk"><input type="checkbox" id="csvReload"> A vehicle may return to the depot to reload and make several trips (the capacity holds per trip). Useful with a <code>release</code> column.</label>
+          <label class="chk"><input type="checkbox" id="csvLatency"> Latency problem: minimise the sum of the arrival times at the customers (CCVRP). Needs the number of vehicles above; use only <code>x, y, demand</code> columns; distances are real Euclidean, not rounded.</label>
           <button type="button" id="csvUse">Use this table</button>
         </div>
         <label class="chk"><input type="checkbox" id="openRoutes"> Open routes: vehicles do not return to the depot (OVRP)</label>
@@ -79,6 +80,7 @@
         </div>
         <p class="status" id="status" aria-live="off">Loading the engine…</p>
         <p class="sr" id="announce" role="status" aria-live="polite"></p>
+        <p class="note" id="latencyNote" hidden>The latency problem is solved by a different engine, the GRASP + RVND search of the <a href="https://github.com/MicheleCedolin/Latency-Location-Routing-Problem">LLRP repository</a> (C++, WebAssembly), not by PyVRP. It shows its result when a run ends; <b>Stop</b> drops the run.</p>
         <p class="small">Same seed and iteration limit give the same routes. A time limit makes the result depend on the speed of your device.</p>
       </section>
     </div>
@@ -87,8 +89,8 @@
       <section class="panel" aria-labelledby="h-res">
         <h2 id="h-res">3 · Result</h2>
         <dl class="figs" id="figs">
-          <div><dt>Objective</dt><dd id="fCost">–</dd></div>
-          <div><dt>Distance</dt><dd id="fDist">–</dd></div>
+          <div><dt id="fCostLabel">Objective</dt><dd id="fCost">–</dd></div>
+          <div><dt id="fDistLabel">Distance</dt><dd id="fDist">–</dd></div>
           <div><dt>Routes</dt><dd id="fRoutes">–</dd></div>
           <div id="fSkippedBox" hidden><dt>Customers not visited</dt><dd id="fSkipped">–</dd></div>
           <div id="fPrizeBox" hidden><dt>Prizes not collected</dt><dd id="fPrize">–</dd></div>

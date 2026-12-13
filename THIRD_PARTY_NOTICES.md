@@ -39,3 +39,10 @@ SOFTWARE.
 The "Exact solution" card runs **HiGHS**, a solver for linear and mixed-integer programs, in your browser, in the build of the npm package **highs** (highs-js, version 1.16.0, by Ophir Lovasoa) in `app/assets/highs/` (`highs.mjs` is its `highs.js` with the last line changed to an ES module export, `highs.wasm` is unchanged). HiGHS is distributed under the MIT License; the licence text of the package is in `app/assets/highs/LICENSE`.
 
 HiGHS: https://highs.dev. If you use results from the exact solver, please also cite: Huangfu, Q. and Hall, J. A. J. (2018). Parallelizing the dual revised simplex method. Mathematical Programming Computation 10(1), 119-142. https://doi.org/10.1007/s12532-017-0130-5
+
+---
+
+## Latency engine and CMT instances
+
+- `wasm/latency/llrp_fast.cpp` and `poolsp.hpp` are copies, unchanged, of files of https://github.com/MicheleCedolin/Latency-Location-Routing-Problem (MIT License, same author as this repository); see `wasm/latency/PROVENANCE.md` for the commit and the SHA-256 of each file.
+- The CMT instances used as latency examples (CMT1, CMT3, CMT4: Christofides, Mingozzi and Toth 1979) are the files distributed with HGS-CVRP (https://github.com/vidalt/HGS-CVRP, MIT License, Copyright (c) 2020 Thibaut Vidal), as collected in https://github.com/MicheleCedolin/CCVRP together with the fleet sizes and best-known values of the literature.

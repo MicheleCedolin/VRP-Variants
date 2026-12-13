@@ -20,6 +20,7 @@ import vrplib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from export_instance import PROFILE_BLOCK, spd_pickups  # noqa: E402
+from latency_tools import doc_from_ccvrp, read_ccvrp  # noqa: E402
 
 INT64_MAX = 2**63 - 1
 
@@ -133,6 +134,28 @@ EXAMPLES = [
 ]
 
 MAX_VALUE = 1 << 44  # pyvrp.constants.MAX_VALUE, the distance PyVRP puts on the edges that break the VRPB order
+
+
+# Latency problem (sum of arrival times at the customers; CCVRP): the CMT instances of the CCVRP repository
+# (https://github.com/MicheleCedolin/CCVRP, data/ccvrp/CMT; the files are those of HGS-CVRP, MIT licence). The fleet size K
+# and the best-known values are those of data/instances.csv (Zou, Hao and Wu 2024, Table A.I; all proved optimal by Damiao,
+# Silva and Uchoa 2023). Real, unrounded Euclidean distances, stored in thousandths ("exact"). id, file, K, display name, BKS.
+LATENCY_EXAMPLES = [
+    ("CMT1-latency", "CMT1.vrp", 5, "CMT1 latency (50 customers, 5 vehicles)", 2230.35),
+    ("CMT3-latency", "CMT3.vrp", 8, "CMT3 latency (100 customers, 8 vehicles)", 4045.42),
+    ("CMT4-latency", "CMT4.vrp", 12, "CMT4 latency (150 customers, 12 vehicles)", 4987.52),
+]
+LATENCY_REFERENCE = (
+    "Christofides, N., Mingozzi, A. and Toth, P. (1979). The vehicle routing problem. In Combinatorial Optimization, "
+    "Wiley, 315-338, as distributed with HGS-CVRP. Problem and best-known value: Ngueveu, S. U., Prins, C. and Wolfler Calvo, R. "
+    "(2010), Computers & Operations Research 37(11), 1877-1885; value of Zou, Y., Hao, J.-K. and Wu, Q. (2024), "
+    "proved optimal by Damiao, C. M., Silva, J. M. P. and Uchoa, E. (2023), 4OR 21(1), 47-71.")
+
+
+def convert_latency(spec, ccvrp):
+    ex_id, fname, k, name, bks = spec
+    inst = read_ccvrp(os.path.join(ccvrp, "data", "ccvrp", "CMT", fname))
+    return doc_from_ccvrp(inst, k, ex_id, name, LATENCY_REFERENCE, "10.1016/j.cor.2009.06.014", bks)
 
 
 def num(v):
@@ -284,13 +307,14 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--instances", default="instances-src", help="checkout of PyVRP/Instances")
     ap.add_argument("--tests", default="pyvrp-src/tests/data", help="tests/data of the pinned PyVRP")
+    ap.add_argument("--ccvrp", default="ccvrp-src", help="checkout of MicheleCedolin/CCVRP (the latency examples)")
     args = ap.parse_args()
     roots = {"inst": args.instances, "tests": args.tests}
 
     os.makedirs(args.out, exist_ok=True)
     index = []
-    for spec in EXAMPLES:
-        doc = convert(spec, roots)
+    for spec in EXAMPLES + LATENCY_EXAMPLES:
+        doc = convert_latency(spec, args.ccvrp) if spec in LATENCY_EXAMPLES else convert(spec, roots)
         with open(os.path.join(args.out, doc["id"] + ".json"), "w") as fh:
             json.dump(doc, fh, separators=(",", ":"))
         index.append({k: doc[k] for k in ("id", "name", "variant", "reference", "doi", "scale", "bks")}

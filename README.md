@@ -21,7 +21,7 @@ Browser-based solvers and a Learn guide for **vehicle routing problem (VRP) vari
 | 7 | Multiple trips per vehicle and release times (MTVRPTWR) | In the app: tables with a release column and a box for reloading at the depot, and the example C201R0.25 (100 customers, 8 vehicles, best-known value of PyVRP/Instances); a visit to the depot in the middle of a route is shown as "depot". Open routes, fewer vehicles first and the exact solution are not offered for such instances. The engine reproduces Python PyVRP on C201R0.25, RC208R0.5, R211R0.75 and the small test instances with reload depots, multiple trips and release times |
 | 8 | Site-dependent vehicles (SDVRPTW) | In the app: the example PR01-SD (48 customers, 4 vehicle types that may each serve only some of the customers, best-known value of PyVRP/Instances; reached in one native run). The routing profiles are the distance matrix with the customers a type may not serve blocked; the blocked value is 2^33 here, not PyVRP's 2^44, because 2^44 overflows a 64-bit integer together with the penalties and made medium instances very slow (see the note in Learn). A table cannot state the allowed customers, so only the example has this feature; fewer vehicles first and the exact solution are not offered. The engine reproduces Python PyVRP on PR01, PR02, PR05 and PR12 (also with open routes on PR01 and PR05) |
 | 9 | Client groups (GVRP) | In the app: tables with a group column, and the example M-n101-k10-C34-V4 (100 customers in 30 groups, 4 vehicles; its value 458 is marked optimal in PyVRP/Instances and is reached in one native run). Exactly one customer of every group is visited; the result shows the groups served. The order of the customers inside a group is passed on to the engine (PyVRP's order). Fewer vehicles first and the exact solution are not offered. The engine reproduces Python PyVRP on M-n101-k10-C34-V4, M-n151-k12-C76-V6, G-n262-k25-C88-V9 and L-560-C113-R5 (also with open routes on M-n101-k10-C34-V4 and M-n200-k16-C100-V8) |
-| 10 | Latency | Not yet |
+| 10 | Latency: sum of the arrival times at the customers (CCVRP) | In the app: the examples CMT1, CMT3 and CMT4 (50, 100 and 150 customers, fleet sizes and best-known values of Zou, Hao and Wu 2024, proved optimal by Damião, Silva and Uchoa 2023), and tables with a "Latency problem" box and a fleet size. This is not PyVRP: PyVRP's cost is a sum over arcs and cannot state it, so a second engine is used, the GRASP + RVND search of [Latency-Location-Routing-Problem](https://github.com/MicheleCedolin/Latency-Location-Routing-Problem) (same author, MIT), vendored unchanged in `wasm/latency` (`PROVENANCE.md` and `SHA256SUMS`; CI checks the hashes) with the settings of that study. Conventions of the CCVRP literature ([CCVRP data](https://github.com/MicheleCedolin/CCVRP)): real Euclidean distances, a fixed number of vehicles, capacity per route, routes always open, no service times. One native run (seed 1, 0.3 s of CPU per customer) reached the proved optimum on CMT1, CMT2 and CMT3 and ended 0.10 % (CMT4), 0.31 % (CMT5), 0.01 % (CMT11) and 0.0001 % (CMT12) above it. The engine reports only when a run ends, so Stop drops the run. Not in the app: one depot only, distances rounded to integers (sets A, B, E, F, M, P), open routes, fewer vehicles first and the exact solution (the [LLRP Solver](https://michelecedolin.github.io/LLRP/) handles several depots and the location decision). The page re-evaluates every returned solution from the coordinates; CI re-evaluates the published solutions of Zou et al. with the page's evaluator and with the code of the CCVRP repository |
 
 Results produced by the WebAssembly port will be reported as results of VRP-Variants, not as results of PyVRP.
 
@@ -36,6 +36,19 @@ python3 -I scripts/parity.py --native build/native/native_solve \
 ```
 
 `scripts/parity.py` compares, per instance and seed, the per-iteration trace (current, candidate and best penalised cost and feasibility, as in PyVRP's `Statistics`) and the final solution. The exporter (`scripts/export_instance.py`) refuses instances with features the engine does not support yet (optional clients and shipments, release times, groups, reload depots, several routing profiles), so a comparison never silently covers a different problem.
+
+## Latency problem (sum of arrival times)
+
+```sh
+wasm/latency/build.sh native build/latency-native     # g++ -O3 -std=c++11 -ffp-contract=off: the command-line solver
+wasm/latency/build.sh wasm build/latency-wasm         # needs the Emscripten SDK
+git clone https://github.com/MicheleCedolin/CCVRP ccvrp-src     # CI pins the commit in the workflow (CCVRP_COMMIT)
+node wasm/test/latency.test.mjs app --ccvrp ccvrp-src --bin build/latency-native/llrp_fast --wasm build/latency-wasm
+scripts/ci_latency_check.sh build/latency-native/llrp_fast ccvrp-src   # CMT1-CMT4 with the CCVRP repository's own validator
+```
+
+The test checks the evaluator and the examples against the original files and the published solutions, and runs the engine
+through `app/assets/latency-run.js`, the code the page uses, as a native process and as WebAssembly in Node.
 
 ## Exact solution of small instances (VRPTW and PDPTW)
 
@@ -69,6 +82,6 @@ The same steps run in GitHub Actions on every change under `wasm/`.
 
 ## License and citation
 
-MIT, see `LICENSE`. Cite this software with `CITATION.cff` (GitHub's "Cite this repository"); the DOI will be added after the first release is archived on Zenodo (`.zenodo.json` holds the metadata). The site works offline once it has been opened online: a service worker (`scripts/make_sw.py`, generated at deploy time) keeps the app files on the device. This project compiles PyVRP (MIT, see `THIRD_PARTY_NOTICES.md`); please also cite Wouda, Lan and Kool (2024), *PyVRP: A High-Performance VRP Solver Package*, INFORMS Journal on Computing 36(4), [doi:10.1287/ijoc.2023.0055](https://doi.org/10.1287/ijoc.2023.0055).
+MIT, see `LICENSE`. Cite this software with `CITATION.cff` (GitHub's "Cite this repository"); the DOI will be added after the first release is archived on Zenodo (`.zenodo.json` holds the metadata). The site works offline once it has been opened online: a service worker (`scripts/make_sw.py`, generated at deploy time) keeps the app files on the device. This project compiles PyVRP (MIT, see `THIRD_PARTY_NOTICES.md`) and, for the latency problem, the author's own solver of the [latency location-routing study](https://github.com/MicheleCedolin/Latency-Location-Routing-Problem) (MIT, see `wasm/latency/PROVENANCE.md`); please also cite Wouda, Lan and Kool (2024), *PyVRP: A High-Performance VRP Solver Package*, INFORMS Journal on Computing 36(4), [doi:10.1287/ijoc.2023.0055](https://doi.org/10.1287/ijoc.2023.0055).
 
 Author: Michele Cedolin, [michelecedolin.com](https://michelecedolin.com).

@@ -72,6 +72,7 @@ try {
   for (let i = 0; i < index.length; i++) {
     const ex = index[i];
     if (ex.truncated) continue;   // small sub-instances for the exact solver: see ui-exact.mjs
+    if (ex.variant === "Latency (CCVRP)") continue;   // another engine, see 1L
     const exp = expected[ex.id];
     if (!exp) { fail(`no expected result for ${ex.id}`); continue; }
     await cards[i].click();
@@ -238,6 +239,112 @@ try {
     if (combo === "open+fleet") await page.$eval("#openRoutes", (e) => { if (e.checked) e.click(); });
   }
   await setVal("#maxIter", "");
+
+  // ---- 1L. latency problem (sum of arrival times; the GRASP + RVND engine of wasm/latency): the example CMT1 with a fixed seed
+  //          and iteration limit reaches the proved optimum 2230.35 or comes within 0.1 % of it (see latency.test.mjs), the
+  //          table of routes has a latency column that sums to the objective, the options of the other problems are not
+  //          offered, Stop drops the run, the downloaded file carries the arrival times, and a user table works with a
+  //          fleet size (and is refused without one)
+  {
+    const problems = [];
+    const li = index.findIndex((e) => e.id === "CMT1-latency");
+    if (li < 0) fail("CMT1-latency is not among the examples");
+    else {
+      await (await page.$$(".card"))[li].click();
+      await page.waitForFunction(`document.querySelectorAll('.card')[${li}].getAttribute('aria-checked') === 'true' && !document.getElementById('solveBtn').disabled`, { timeout: 10000 });
+      const info = await text("#instInfo");
+      if (!/sum of the arrival times/.test(info)) problems.push("explanation missing");
+      if (!/Best known objective: 2,230\.35/.test(info)) problems.push("best-known value missing");
+      if ((await text("#fCostLabel")) !== "Total latency") problems.push("objective label");
+      if (await page.$eval("#latencyNote", (e) => e.hidden)) problems.push("engine note hidden");
+      for (const id of ["openRoutes", "fleetFirst", "exactBtn"]) if (!(await page.$eval("#" + id, (e) => e.disabled))) problems.push(`${id} offered`);
+      if (!/latency/.test(await text("#exactBlock"))) problems.push("exact model: no explanation");
+      await setVal("#seed", 1);
+      await setVal("#timeLimit", 120);
+      await setVal("#maxIter", 400);
+      await page.click("#solveBtn");
+      await finish();
+      const got = { state: await page.evaluate(() => document.body.dataset.state), cost: await text("#fCost"), dist: await text("#fDist"), routes: await text("#fRoutes"), iters: await text("#fIter"), gap: await text("#fGap") };
+      if (got.state !== "done") problems.push("state " + got.state);
+      const total = Number(got.cost.replace(/,/g, ""));
+      if (!(Math.abs(total - 2230.35) < 2.3)) problems.push(`total latency ${got.cost} is not within 0.1 % of 2,230.35`);
+      if (got.routes !== "5") problems.push(`routes ${got.routes}`);
+      if (got.iters !== "400") problems.push(`iterations ${got.iters}`);
+      if (!/^-?\d+\.\d\d %$/.test(got.gap)) problems.push(`gap ${got.gap}`);
+      const head = await page.$$eval("#routesTable thead th", (h) => h.map((x) => x.textContent));
+      const rows = await page.$$eval("#routesTable tbody tr", (r) => r.map((x) => [...x.cells].map((c) => c.textContent)));
+      const num = (v) => Number(v.replace(/,/g, ""));
+      const col = head.indexOf("Latency");
+      if (col < 0) problems.push("no latency column");
+      else if (Math.abs(rows.reduce((a, r) => a + num(r[col]), 0) - total) > 0.06) problems.push("route latencies do not sum to the objective");
+      const pts = await page.$$eval("#map polyline", (p) => p.map((e) => e.getAttribute("points").trim().split(/\s+/).length));
+      if (rows.length !== pts.length || rows.some((r, k) => Number(r[1]) + 1 !== pts[k])) problems.push("map routes do not end at the last customer");
+      if (!/Total latency [\d,.]+ with 5 routes/.test(await text("#status"))) problems.push(`status: ${await text("#status")}`);
+      // the file: arrival times that add up to the total, valid routes
+      await page.evaluate(() => { window.__blobs = []; const o = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__blobs.push(b); return o(b); }; });
+      await page.click("#dlBtn");
+      const file = JSON.parse(await page.evaluate(() => window.__blobs[0].text()));
+      const sumArr = file.latency.routes.reduce((a, r) => a + r.arrivalTimes.reduce((x, y) => x + y, 0), 0);
+      if (!file.latency || Math.abs(file.latency.total - total) > 0.006 || Math.abs(sumArr - file.latency.total) > 1e-6) problems.push("downloaded latency values");
+      if (file.engine !== "GRASP + RVND (LLRP repository, llrp_fast), WebAssembly" || file.instance.latencyProblem !== true) problems.push("downloaded engine/instance fields");
+      if (file.routes.flatMap((r) => r.customers).length !== 50) problems.push("downloaded routes do not cover the 50 customers");
+      report.cases.push({ id: "latency-example", ...got, problems: [...problems] });
+      await page.screenshot({ path: path.join(outDir, "ui-CMT1-latency.png") });
+
+      // Stop drops the run (the engine reports only when a run ends), and the next run works
+      await setVal("#maxIter", "");
+      await setVal("#timeLimit", 60);
+      await page.click("#solveBtn");
+      await page.waitForFunction("/Solving/.test(document.getElementById('status').textContent)", { timeout: 20000 });
+      const ts = Date.now();
+      await page.click("#stopBtn");
+      await page.waitForFunction("document.body.dataset.state === 'idle'", { timeout: 5000 });
+      if (!/^Stopped/.test(await text("#status"))) problems.push(`stop status: ${await text("#status")}`);
+      if ((await text("#fCost")) !== "–" || !(await page.$eval("#dlBtn", (b) => b.disabled))) problems.push("a stopped latency run left a result");
+      if (Date.now() - ts > 3000) problems.push("stop took long");
+      await setVal("#maxIter", 20);
+      await page.click("#solveBtn");
+      await finish();
+      if ((await page.evaluate(() => document.body.dataset.state)) !== "done") problems.push("run after Stop did not finish");
+      if (problems.length) fail("latency-example: " + problems.join("; "));
+      else ok(`latency-example: CMT1 total latency ${got.cost} (proved optimum 2,230.35), ${got.routes} routes, latency column adds up, file and Stop checked`);
+    }
+
+    // a user table: fleet size required, then solved; capacity 5 forces {10,0 + 20,0} and {0,10 + 0,20}, total latency 60
+    const tp = [];
+    await page.click('.seg button[data-src="csv"]');
+    await setVal("#csvText", ["x,y,demand", "0,0,0", "10,0,2", "20,0,2", "0,10,3", "0,20,2"].join("\n"));
+    await setVal("#csvCap", 5);
+    await setVal("#csvVeh", "");
+    await page.$eval("#csvLatency", (e) => { if (!e.checked) e.click(); });
+    await page.click("#csvUse");
+    await page.waitForFunction("!document.getElementById('loadMsg').hidden", { timeout: 5000 });
+    if (!/fleet size/.test(await text("#loadMsg"))) tp.push(`message: ${await text("#loadMsg")}`);
+    await setVal("#csvVeh", 2);
+    await page.click("#csvUse");
+    await page.waitForFunction("/latency/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
+    const chips = await page.$$eval(".chip", (els) => els.map((e) => e.textContent));
+    if (!chips.includes("latency: sum of arrival times")) tp.push(`chips: ${chips.join(", ")}`);
+    await setVal("#maxIter", 30);
+    await page.click("#solveBtn");
+    await finish();
+    if ((await text("#fCost")) !== "60.00") tp.push(`total latency ${await text("#fCost")} != 60.00`);
+    if ((await text("#fRoutes")) !== "2") tp.push(`routes ${await text("#fRoutes")}`);
+    // a fleet that cannot carry the load is reported before the run
+    await setVal("#maxVeh", 1);
+    await page.$eval("#maxVeh", (e) => e.dispatchEvent(new Event("change", { bubbles: true })));
+    await page.click("#solveBtn");
+    if (!/at least 2 vehicles/.test(await text("#status"))) tp.push(`status for 1 vehicle: ${await text("#status")}`);
+    await setVal("#maxVeh", "");
+    await page.$eval("#maxVeh", (e) => e.dispatchEvent(new Event("change", { bubbles: true })));
+    await page.$eval("#csvLatency", (e) => { if (e.checked) e.click(); });
+    await setVal("#csvVeh", "");
+    await setVal("#maxIter", "");
+    await page.click('.seg button[data-src="example"]');
+    report.cases.push({ id: "latency-table", problems: tp });
+    if (tp.length) fail("latency-table: " + tp.join("; "));
+    else ok("latency-table: fleet size required, total latency 60.00 in 2 routes, a fleet that cannot carry the load is reported");
+  }
 
   // ---- 2. user table (CSV): feasibility checked from the displayed route table
   await page.click('.seg button[data-src="csv"]');

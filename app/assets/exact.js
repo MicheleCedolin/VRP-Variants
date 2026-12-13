@@ -34,7 +34,7 @@
 // divides times and costs by the scale, and loads by their common divisor, so that its numbers stay moderate; the
 // objective and the bound are given back in solver units.
 
-import { buildMatrices, hasBackhaulRule, hasGroups, hasPrizes, hasProfiles, hasRelease, hasReloads, numLocations, numShipments } from "./model.js";
+import { buildMatrices, hasBackhaulRule, hasGroups, hasLatency, hasPrizes, hasProfiles, hasRelease, hasReloads, numLocations, numShipments } from "./model.js";
 
 const INF = "inf";
 const isInf = (v) => v === INF || v === Infinity;
@@ -47,6 +47,7 @@ export const LIMITS = { customers: 50, requests: 25 };
 export function checkExact(doc, lim = LIMITS) {
   const no = (reason) => ({ ok: false, reason });
   const ns = numShipments(doc), nc = doc.nc;
+  if (hasLatency(doc)) return no("The model is for the distance problem; the latency problem (sum of arrival times) has a different one. Exact methods for it exist in the literature (branch-cut-and-price: Lysgaard and Wøhlk 2014; Damião et al. 2023), and the LLRP Solver has a mixed-integer model for small instances.");
   if (doc.nd !== 1) return no("The exact model has one depot.");
   if (hasProfiles(doc)) return no("Site-dependent vehicles (vehicle types that may serve only some customers) are not modelled.");
   if (doc.vehicleTypes.length !== 1) return no("The exact model has one vehicle type.");

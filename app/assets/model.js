@@ -102,11 +102,12 @@ export function buildMatrices(doc) {
 // has a fixed cost of its own (with fixed costs the order would only be approximate).
 // scripts/export_instance.py fleet_first() computes the same number for the Python parity tests.
 export function canFleetFirst(doc) {
-  return doc.vehicleTypes.every((v) => v[3] === 0) && !hasBackhaulRule(doc) && !hasPrizes(doc) && !hasReloads(doc) && !hasProfiles(doc) && !hasGroups(doc);
+  return !hasLatency(doc) && doc.vehicleTypes.every((v) => v[3] === 0) && !hasBackhaulRule(doc) && !hasPrizes(doc) && !hasReloads(doc) && !hasProfiles(doc) && !hasGroups(doc);
 }
 
 // Why "fewer vehicles first" is not offered, for the note under the box ("" when it is offered).
 export function fleetFirstBlocker(doc) {
+  if (hasLatency(doc)) return "Not offered for the latency problem: the fleet size is part of the instance there, because every extra vehicle lowers the sum of the arrival times.";
   if (hasBackhaulRule(doc)) return "Not offered for this instance: the rule that deliveries come before pickups is built from very large distances, which would make the extra cost per vehicle too large for the search.";
   if (hasPrizes(doc)) return "Not offered for this instance: its customers are optional, so the objective also contains the prizes of the customers that are not visited, and the extra cost per vehicle could no longer be told apart from them.";
   if (hasGroups(doc)) return "Not offered for this instance: only one customer of every group is visited, and the extra cost per vehicle (larger than the cost of serving every customer on a route of its own) has not been checked for that case.";
@@ -119,10 +120,11 @@ export function fleetFirstBlocker(doc) {
 // Open routes: a vehicle that makes several trips would return to the depot to reload at no cost, because every
 // distance back to the depot is 0 then, so the option is not offered for such instances.
 export function canOpen(doc) {
-  return !hasReloads(doc);
+  return !hasReloads(doc) && !hasLatency(doc);
 }
 
 export function openBlocker(doc) {
+  if (hasLatency(doc)) return "Routes are always open in the latency problem: a vehicle stops at its last customer, and the way back does not count.";
   return canOpen(doc) ? "" : "Not offered for this instance: its vehicles make several trips, and with open routes every return to the depot, also to reload, would cost nothing.";
 }
 
@@ -360,7 +362,8 @@ export function features(doc) {
   if (hasReloads(doc)) tags.push("several trips per vehicle");
   if (hasProfiles(doc)) tags.push("site-dependent vehicles");
   if (doc.vehicleTypes.some((v) => v[3] !== 0)) tags.push("fixed vehicle costs");
-  if (doc.open) tags.push("open routes");
+  if (hasLatency(doc)) tags.push("latency: sum of arrival times");
+  if (doc.open && !hasLatency(doc)) tags.push("open routes");
   if (doc.fleetFirst) tags.push("fewer vehicles first");
   if (doc.maxVehicles) tags.push(`at most ${doc.maxVehicles} vehicles`);
   return tags;
@@ -368,7 +371,7 @@ export function features(doc) {
 
 // A CSV table (x, y, demand [, ready, due, service]); the first data row is the depot.
 // Header names are recognised when present; otherwise the order above is used.
-export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFirst = true, reload = false }) {
+export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFirst = true, reload = false, latency = false }) {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
   if (lines.length < 3) throw new Error("The table needs a depot row and at least two customers.");
   if (lines.length > 1501) throw new Error("At most 1500 customers are supported in this version.");
@@ -455,6 +458,22 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
   if (rule && mixed)
     throw new Error("With deliveries before pickups, a customer must have either a demand or a backhaul quantity, not both. Untick the rule to allow both.");
   const fleet = Math.max(1, Math.min(Math.round(vehicles) || nc, nc));
+  if (latency) {
+    // the latency problem of the literature (CCVRP): capacity, a fixed fleet and nothing else (see latencyInstText)
+    if (!(Math.round(vehicles) >= 1)) throw new Error("The latency problem needs a fleet size: enter the number of vehicles. Without a limit every customer would get a vehicle of its own, because more vehicles always lower the sum of the arrival times.");
+    if (client.some((c) => c[0] !== 0 || c[1] !== 0 || c[2] !== INF) || depot[1] !== INF || depot[0] !== 0)
+      throw new Error("The latency problem has no time windows or service times: remove the ready, due and service columns, or untick the latency box.");
+    if (anyBack || prize.some((p) => p > 0) || release.some((r) => r > 0) || groups.length || reload)
+      throw new Error("The latency problem has no backhauls, prizes, release times, customer groups or reloading: remove those columns or options, or untick the latency box.");
+    return {
+      id: "custom", name: name || "Your table", variant: "Latency (CCVRP)", reference: "", doi: "", scale: 1000, rounding: "exact",
+      bks: null, latency: true, open: true, nd: 1, nc, dims: 1, x, y,
+      depot: [[0, INF, 0]], client: client.map(() => [0, 0, INF]), delivery, pickup: pickup.map(() => [0]),
+      vehicleTypes: [[fleet, 0, 0, 0, 0, INF, INF, INF, 1, 0]],
+      capacity: [[Math.round(capacity)]],
+      matrices: { formula: "euclid", round: "exact" },
+    };
+  }
   return {
     id: "custom", name: name || "Your table", variant: "", reference: "", doi: "", scale, rounding,
     bks: null, nd: 1, nc, dims: 1, x, y,
@@ -497,4 +516,67 @@ export function routeStats(doc, route, matrices) {
     }
   }
   return { dist, load, pickup, capacity: doc.capacity[route.vehicleType][0], trips: trips.length };
+}
+
+// ---- latency: the sum of the arrival times at the customers (CCVRP, minimum latency problem with capacity) ----
+// A vehicle leaves the depot at time 0, drives at speed 1 (the time is the real Euclidean distance) and never waits; the
+// way back does not count, so routes are open. At most vehicleTypes[0][0] routes, capacity capacity[0][0] each. The search
+// is the GRASP + RVND solver of the LLRP repository (wasm/latency), which reads the instance as text.
+export const hasLatency = (doc) => Boolean(doc) && doc.latency === true;
+
+// The engine's flags: the configuration found by irace for the LLRP study (configuration 267, cpp/irace/best.flags of
+// https://github.com/MicheleCedolin/Latency-Location-Routing-Problem). scripts/latency_tools.py has the same string.
+export const LATENCY_FLAGS = "--ops relocate,oropt2,swap11,swap21,2optstar,swapstar,dexch,rdepot,ds --so --rcl 8 --it-div 9 --it-int 5 "
+  + "--select first --order random --so-win-up 6 --so-win-down 4 --so-f1 1.5636 --so-f2 2.068 --beta0-scale 1.1026 --ils 10";
+
+// Shortest text of a number: the same as scripts/latency_tools.py num().
+const num = (v) => String(v);
+
+// The instance text of the engine (wasm/latency/llrp_fast.cpp): one depot, at most K routes.
+export function latencyInstText(doc) {
+  const dep = `${num(doc.x[0])} ${num(doc.y[0])}`;
+  const rows = [];
+  for (let c = 0; c < doc.nc; c++) rows.push(`${num(doc.x[doc.nd + c])} ${num(doc.y[doc.nd + c])} ${num(doc.delivery[c][0])}`);
+  const bks = doc.bks ? doc.bks / doc.scale : 0;
+  return ["LLRP_INSTANCE 1", `name ${String(doc.id || "instance").replace(/\s+/g, "_")}`, `n ${doc.nc}`, "m 1", `Q ${num(doc.capacity[0][0])}`,
+    `Nv ${doc.vehicleTypes[0][0]}`, "Ng 1", `bks ${num(bks)}`, "depots", dep, "customers", ...rows].join("\n") + "\n";
+}
+
+// Arrival times and latency of routes (visits are customer numbers 0..nc-1), computed from the coordinates with the same
+// IEEE operations as the engine; independent of the engine's own bookkeeping. Distances are not rounded.
+export function latencyOfRoutes(doc, routes) {
+  let total = 0;
+  const per = routes.map((r) => {
+    let px = doc.x[0], py = doc.y[0], t = 0, latency = 0;
+    const arrivals = [];
+    for (const c of r.visits) {
+      const x = doc.x[doc.nd + c], y = doc.y[doc.nd + c];
+      const dx = px - x, dy = py - y;
+      t += Math.sqrt(dx * dx + dy * dy);
+      arrivals.push(t);
+      latency += t;
+      px = x; py = y;
+    }
+    total += latency;
+    return { latency, end: t, arrivals };
+  });
+  return { total, routes: per };
+}
+
+// Is a set of routes a solution of the latency problem? Returns the problems found ([] when it is one): every customer
+// once, the load of a route within the capacity, at most K routes.
+export function latencyProblems(doc, routes) {
+  const out = [];
+  const seen = new Array(doc.nc).fill(0);
+  const cap = doc.capacity[0][0];
+  if (routes.length > doc.vehicleTypes[0][0]) out.push(`${routes.length} routes, more than the ${doc.vehicleTypes[0][0]} vehicles`);
+  routes.forEach((r, k) => {
+    let load = 0;
+    for (const c of r.visits) { seen[c]++; load += doc.delivery[c][0]; }
+    if (load > cap) out.push(`route ${k + 1} carries ${load}, more than the capacity ${cap}`);
+  });
+  const missing = seen.filter((v) => v === 0).length, twice = seen.filter((v) => v > 1).length;
+  if (missing) out.push(`${missing} customers are not visited`);
+  if (twice) out.push(`${twice} customers are visited more than once`);
+  return out;
 }

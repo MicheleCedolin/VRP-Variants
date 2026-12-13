@@ -245,5 +245,50 @@
   "file": "M-n101-k10-C34-V4.json",
   "bytes": 4335,
   "matrices": "formula"
+ },
+ {
+  "id": "CMT1-latency",
+  "name": "CMT1 latency (50 customers, 5 vehicles)",
+  "variant": "Latency (CCVRP)",
+  "reference": "Christofides, N., Mingozzi, A. and Toth, P. (1979). The vehicle routing problem. In Combinatorial Optimization, Wiley, 315-338, as distributed with HGS-CVRP. Problem and best-known value: Ngueveu, S. U., Prins, C. and Wolfler Calvo, R. (2010), Computers & Operations Research 37(11), 1877-1885; value of Zou, Y., Hao, J.-K. and Wu, Q. (2024), proved optimal by Damiao, C. M., Silva, J. M. P. and Uchoa, E. (2023), 4OR 21(1), 47-71.",
+  "doi": "10.1016/j.cor.2009.06.014",
+  "scale": 1000,
+  "bks": 2230350,
+  "clients": 50,
+  "depots": 1,
+  "vehicleTypes": 1,
+  "file": "CMT1-latency.json",
+  "bytes": 2187,
+  "matrices": "formula"
+ },
+ {
+  "id": "CMT3-latency",
+  "name": "CMT3 latency (100 customers, 8 vehicles)",
+  "variant": "Latency (CCVRP)",
+  "reference": "Christofides, N., Mingozzi, A. and Toth, P. (1979). The vehicle routing problem. In Combinatorial Optimization, Wiley, 315-338, as distributed with HGS-CVRP. Problem and best-known value: Ngueveu, S. U., Prins, C. and Wolfler Calvo, R. (2010), Computers & Operations Research 37(11), 1877-1885; value of Zou, Y., Hao, J.-K. and Wu, Q. (2024), proved optimal by Damiao, C. M., Silva, J. M. P. and Uchoa, E. (2023), 4OR 21(1), 47-71.",
+  "doi": "10.1016/j.cor.2009.06.014",
+  "scale": 1000,
+  "bks": 4045420,
+  "clients": 100,
+  "depots": 1,
+  "vehicleTypes": 1,
+  "file": "CMT3-latency.json",
+  "bytes": 3508,
+  "matrices": "formula"
+ },
+ {
+  "id": "CMT4-latency",
+  "name": "CMT4 latency (150 customers, 12 vehicles)",
+  "variant": "Latency (CCVRP)",
+  "reference": "Christofides, N., Mingozzi, A. and Toth, P. (1979). The vehicle routing problem. In Combinatorial Optimization, Wiley, 315-338, as distributed with HGS-CVRP. Problem and best-known value: Ngueveu, S. U., Prins, C. and Wolfler Calvo, R. (2010), Computers & Operations Research 37(11), 1877-1885; value of Zou, Y., Hao, J.-K. and Wu, Q. (2024), proved optimal by Damiao, C. M., Silva, J. M. P. and Uchoa, E. (2023), 4OR 21(1), 47-71.",
+  "doi": "10.1016/j.cor.2009.06.014",
+  "scale": 1000,
+  "bks": 4987520,
+  "clients": 150,
+  "depots": 1,
+  "vehicleTypes": 1,
+  "file": "CMT4-latency.json",
+  "bytes": 4841,
+  "matrices": "formula"
  }
 ]

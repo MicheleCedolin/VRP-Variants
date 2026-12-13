@@ -1,6 +1,7 @@
 // Main thread: instance selection, controls, the solving worker, live results.
 import "./offline.js";
-import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, canOpen, openBlocker, canLimitFleet, limitFleetBlocker, limitFleet, minVehicles, splitFleetCost, fleetFirstCost, visitLabel, hasPrizes, hasRelease, hasReloads, hasGroups, groupsServed, uncollected, notVisited } from "./model.js";
+import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, canOpen, openBlocker, canLimitFleet, limitFleetBlocker, limitFleet, minVehicles, splitFleetCost, fleetFirstCost, visitLabel, hasPrizes, hasRelease, hasReloads, hasGroups, groupsServed, uncollected, notVisited, hasLatency, latencyOfRoutes } from "./model.js";
+import { LATENCY_ENGINE } from "./latency-run.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
 import { count } from "./count.js";
 import { checkExact, buildModel, writeLP } from "./exact.js";
@@ -14,7 +15,7 @@ const el = (tag, props = {}, ...kids) => {
 
 const state = {
   base: null, doc: null, matrices: null, examples: [], engineReady: false, running: false,
-  worker: null, points: [], result: null, run: null,
+  worker: null, lworker: null, ticker: null, points: [], result: null, run: null,
   exact: { worker: null, running: false, last: null, best: null, final: null, show: "heur", t0: 0 },
 };
 
@@ -71,7 +72,8 @@ function refresh() {
   if (!allowOpen) $("openRoutes").checked = false;
   $("openNote").hidden = allowOpen;
   $("openNote").textContent = openBlocker(base);
-  const open = $("openRoutes").checked && allowOpen;
+  const latency = hasLatency(base); // routes are open by definition there
+  const open = latency || ($("openRoutes").checked && allowOpen);
   const allowFleet = canFleetFirst(base);
   if (!allowFleet) $("fleetFirst").checked = false;
   $("fleetNote").hidden = allowFleet;
@@ -93,7 +95,7 @@ function refresh() {
         ? `At most ${k} vehicles, with no extra cost per vehicle. Customers are optional, so the search chooses which of them to serve within this fleet.`
         : `At most ${k} vehicles, with no extra cost per vehicle: the search must serve every customer within this fleet.${need ? ` The load alone needs at least ${need}; time windows may need more.` : ""}`;
   } else note.hidden = true;
-  let doc = { ...base, open, fleetFirst, bks: open || fleetFirst || limited ? null : base.bks };
+  let doc = { ...base, open, fleetFirst, bks: (open && !latency) || fleetFirst || limited ? null : base.bks };
   if (allowLimit && k >= 1) doc = limitFleet(doc, k);
   if (fleetFirst) doc.fleetM = fleetFirstCost(doc); // the extra cost per vehicle, computed once
   state.doc = doc;
@@ -108,10 +110,11 @@ function refresh() {
     el("div", {}, `${doc.ns ? `${doc.ns} pickup-and-delivery requests${doc.nc ? `, ${doc.nc} customers` : ""}` : `${doc.nc} customers`}, ${doc.nd} depot${doc.nd > 1 ? "s" : ""}, ${doc.vehicleTypes.length} vehicle type${doc.vehicleTypes.length > 1 ? "s" : ""}`),
     el("div", { className: "chips" }, ...[doc.variant, ...features(doc)].filter(Boolean).map((t) => el("span", { className: "chip" }, t))),
     el("div", {}, doc.bks ? `Best known objective: ${scaled(doc.bks, doc.scale)}`
-      : open ? "Best-known values of the closed problem do not apply to open routes."
+      : open && !latency ? "Best-known values of the closed problem do not apply to open routes."
       : fleetFirst ? "Best-known values do not apply when the number of vehicles is minimised first."
       : limited ? "Best-known values do not apply when the number of vehicles is limited."
       : "No best-known value is shown for this instance."),
+    ...(latency ? [el("div", {}, `The objective is the sum of the arrival times at the customers: every vehicle leaves the depot at time 0, drives at speed 1 along straight lines (distances are not rounded) and the way back does not count. At most ${fmt(doc.vehicleTypes[0][0])} vehicles, each carrying at most ${fmt(doc.capacity[0][0])}. Service times and time windows do not exist in this problem.`)] : []),
     ...(hasReloads(doc) ? [el("div", {}, `A vehicle may return to the depot to reload and make several trips: the capacity holds per trip${hasRelease(doc) ? ", and a trip cannot leave the depot before the release time of the customers it serves" : ""}.`)]
       : hasRelease(doc) ? [el("div", {}, "A trip cannot leave the depot before the release time of the customers it serves.")] : []),
     ...(hasPrizes(doc) ? [el("div", {}, "The objective is the distance plus the prizes of the customers that are not visited: a customer is worth visiting when the detour costs less than its prize.")] : []),
@@ -125,6 +128,7 @@ function refresh() {
     if (doc.doi) refs.append(el("a", { href: "https://doi.org/" + doc.doi, rel: "noopener" }, "doi:" + doc.doi));
   }
 
+  setLatencyUI(latency);
   resetResults();
   resetExact();
   drawMap($("map"), doc, [], doc.open);
@@ -132,6 +136,13 @@ function refresh() {
   updateButtons();
   setState("idle");
   if (state.engineReady) setStatus("Ready.");
+}
+
+// The latency problem differs in words (objective = total latency) and in the engine (see solve()).
+function setLatencyUI(on) {
+  $("fCostLabel").textContent = on ? "Total latency" : "Objective";
+  $("fDistLabel").textContent = on ? "Total route length" : "Distance";
+  $("latencyNote").hidden = !on;
 }
 
 function resetResults() {
@@ -186,6 +197,7 @@ function useCsv() {
       rounding: $("csvRound").value,
       backhaulFirst: $("csvBackhaul").checked,
       reload: $("csvReload").checked,
+      latency: $("csvLatency").checked,
       name: "Your table",
     });
     document.querySelectorAll(".card").forEach((c) => c.setAttribute("aria-checked", "false"));
@@ -261,7 +273,8 @@ function onProgress(msg, final = false) {
   $("fCost").textContent = scaled(shown(msg.cost, doc), doc.scale);
   $("fIter").textContent = fmt(msg.iteration);
   $("fTime").textContent = sec(msg.elapsed);
-  $("fGap").textContent = msg.cost !== null && doc.bks ? ((100 * (shown(msg.cost, doc) - doc.bks)) / doc.bks).toFixed(2) + " %" : "–";
+  const gap = msg.cost !== null && doc.bks ? (100 * (shown(msg.cost, doc) - doc.bks)) / doc.bks : null;
+  $("fGap").textContent = gap === null ? "–" : (Math.abs(gap) < 0.005 ? 0 : gap).toFixed(2) + " %"; // no "-0.00 %" when a best-known value is rounded
   if (state.result && (msg.result || final)) renderRoutes(state.result);
   drawChartNow(msg.elapsed);
   if (!final) {
@@ -272,7 +285,8 @@ function onProgress(msg, final = false) {
 
 function drawChartNow(elapsed) {
   const { doc } = state;
-  const f = (v) => (doc.scale > 1 ? (Number.isInteger(+v.toFixed(1)) ? fmt(v) : fixed(v, 1)) : fmt(v));
+  const d = doc.scale >= 1000 ? 2 : 1;
+  const f = (v) => (doc.scale > 1 ? (Number.isInteger(+v.toFixed(d)) ? fmt(v) : fixed(v, d)) : fmt(v));
   const pts = state.points.map((p) => ({ t: p.t, cost: shown(p.cost, doc) / doc.scale }));
   const limit = state.run ? state.run.timeLimit : elapsed;
   drawChart($("chart"), pts, doc.bks ? doc.bks / doc.scale : null, state.run && !state.run.maxIterations ? limit : Math.max(elapsed, 1), f);
@@ -297,7 +311,8 @@ function renderRoutes(res, figures = true) {
   const colours = drawMap($("map"), doc, res.routes, doc.open);
 
   const multi = doc.vehicleTypes.length > 1;
-  const head = el("tr", {}, ...["Route", ...(multi ? ["Vehicle type"] : []), doc.ns ? "Stops" : "Customers", "Load / capacity", "Distance", "Visits"].map((h) => el("th", { scope: "col" }, h)));
+  const lat = hasLatency(doc) ? latencyOfRoutes(doc, res.routes) : null;
+  const head = el("tr", {}, ...["Route", ...(multi ? ["Vehicle type"] : []), doc.ns ? "Stops" : "Customers", "Load / capacity", "Distance", ...(lat ? ["Latency"] : []), "Visits"].map((h) => el("th", { scope: "col" }, h)));
   const rows = res.routes.map((r, k) => {
     const st = routeStats(doc, r, matrices);
     const visits = el("td", { className: "visits" }, r.visits.map((c) => visitLabel(doc, c)).join(" → "));
@@ -307,6 +322,7 @@ function renderRoutes(res, figures = true) {
       el("td", {}, String(r.visits.filter((c) => c >= 0).length)),
       el("td", {}, st.trips > 1 ? `${fmt(st.load)} / ${fmt(st.capacity)} per trip (${st.trips} trips)` : `${fmt(st.load)} / ${fmt(st.capacity)}`),
       el("td", {}, scaled(st.dist, doc.scale)),
+      ...(lat ? [el("td", {}, scaled(Math.round(lat.routes[k].latency * doc.scale), doc.scale))] : []),
       visits);
   });
   $("routesTable").replaceChildren(el("thead", {}, head), el("tbody", {}, ...rows));
@@ -320,7 +336,7 @@ function finish(msg) {
   const res = msg.result;
   state.result = res.feasible ? res : state.result;
   const text = res.feasible
-    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations. Best objective ${scaled(shown(msg.cost, doc), doc.scale)} with ${res.routes.length} routes${hasPrizes(doc) ? `, ${fmt(doc.nc - uncollected(doc, res.routes).count)} of ${fmt(doc.nc)} customers visited` : hasGroups(doc) ? `, ${fmt(groupsServed(doc, res.routes).visited)} of ${fmt(doc.nc)} customers visited (one per group)` : ""}.`
+    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations. ${hasLatency(doc) ? "Total latency" : "Best objective"} ${scaled(shown(msg.cost, doc), doc.scale)} with ${res.routes.length} routes${hasPrizes(doc) ? `, ${fmt(doc.nc - uncollected(doc, res.routes).count)} of ${fmt(doc.nc)} customers visited` : hasGroups(doc) ? `, ${fmt(groupsServed(doc, res.routes).visited)} of ${fmt(doc.nc)} customers visited (one per group)` : ""}.`
     : `No feasible solution after ${sec(msg.elapsed)}. Try a longer time limit${doc.id === "custom" ? ", more vehicles or a larger capacity" : ""}.`;
   setStatus(text, !res.feasible);
   announce(text);
@@ -348,6 +364,16 @@ function readNumber(id, { min, max, dflt, integer = true }) {
 
 function solve() {
   if (!state.doc || !state.engineReady || state.running) return;
+  if (hasLatency(state.doc)) {
+    // the engine does not enforce the capacity when the fleet cannot carry the load, so say it here, before the run
+    const need = minVehicles(state.doc), have = state.doc.vehicleTypes[0][0];
+    if (need && have < need) {
+      const text = `The total demand needs at least ${need} vehicles of capacity ${fmt(state.doc.capacity[0][0])}, and the fleet has ${have}. Raise the number of vehicles or the capacity.`;
+      setStatus(text, true);
+      announce(text);
+      return;
+    }
+  }
   const seed = readNumber("seed", { min: 0, max: 2 ** 31 - 1, dflt: 1 });
   const timeLimit = readNumber("timeLimit", { min: 1, max: 600, dflt: 10 });
   const maxIterations = readNumber("maxIter", { min: 1, max: 1e12, dflt: null });
@@ -356,7 +382,7 @@ function solve() {
 
   state.points = [];
   state.result = null;
-  state.run = { seed, timeLimit, maxIterations };
+  state.run = { seed, timeLimit, maxIterations, latency: hasLatency(state.doc) };
   resetResults();
   setShowUI("heur");
   drawMap($("map"), state.doc, [], state.doc.open);
@@ -367,7 +393,51 @@ function solve() {
   announce("Solving started.");
   setState("running");
   count("solve-variants");
+  if (state.run.latency) { startLatency(seed, timeLimit, maxIterations); return; }
   state.worker.postMessage({ type: "solve", doc: state.doc, seed, timeLimit, maxIterations });
+}
+
+// ---------- latency engine (GRASP + RVND of the LLRP repository) ----------
+// It reports its result when a run ends, so there is no live progress: the page shows the elapsed time, and "Stop"
+// ends the worker and drops the run (a new worker is made for the next one).
+function startLatency(seed, timeLimit, maxIterations) {
+  if (!state.lworker) {
+    const w = new Worker("assets/latency-worker.js", { type: "module" });
+    w.onmessage = (ev) => onLatency(ev.data);
+    w.onerror = (ev) => {
+      ev.preventDefault();
+      endLatency("The latency engine could not be started. Your browser may not support WebAssembly in workers.", true);
+    };
+    state.lworker = w;
+  }
+  const t0 = performance.now();
+  clearInterval(state.ticker);
+  state.ticker = setInterval(() => {
+    const e = (performance.now() - t0) / 1000;
+    setStatus(`Solving… ${sec(e)} of at most ${timeLimit} s. The latency engine shows its result when the run ends.`);
+  }, 250);
+  state.lworker.postMessage({ type: "solve", doc: state.doc, seed, timeLimit, maxIterations });
+}
+
+function onLatency(msg) {
+  if (msg.type === "done") {
+    clearInterval(state.ticker);
+    state.points = msg.trace.map((p) => ({ t: p.t, cost: p.cost }));
+    onProgress(msg, true);
+    finish(msg);
+  } else if (msg.type === "error") {
+    endLatency(msg.message, true);
+  }
+}
+
+function endLatency(text, error = false) {
+  clearInterval(state.ticker);
+  if (state.lworker) { state.lworker.terminate(); state.lworker = null; }
+  state.running = false;
+  setStatus(text, error);
+  announce(text);
+  setState(error ? "error" : "idle");
+  updateButtons();
 }
 
 function download() {
@@ -375,16 +445,21 @@ function download() {
   if (!result) return;
   const payload = {
     instance: { id: doc.id, name: doc.name, variant: doc.variant, customers: doc.nc, ...(doc.ns ? { pickupAndDeliveryRequests: doc.ns } : {}), depots: doc.nd, rounding: doc.rounding, scale: doc.scale,
-                openRoutes: !!doc.open, fewerVehiclesFirst: !!doc.fleetFirst, ...(doc.maxVehicles ? { maximumVehicles: doc.maxVehicles } : {}) },
+                openRoutes: !!doc.open, ...(hasLatency(doc) ? { latencyProblem: true, maximumVehiclesInInstance: doc.vehicleTypes[0][0], capacity: doc.capacity[0][0] } : {}), fewerVehiclesFirst: !!doc.fleetFirst, ...(doc.maxVehicles ? { maximumVehicles: doc.maxVehicles } : {}) },
     fewerVehiclesFirstNote: doc.fleetFirst ? `Fewer vehicles first: every vehicle used was given an extra fixed cost of ${doc.fleetM} (solver units), larger than the cost of serving each customer on its own route, so the number of vehicles is minimised first and the distance second. 'objectiveWithVehicleCost' includes that extra cost; 'objective' does not.` : undefined,
-    openRoutesNote: doc.open ? "Open routes: the distance and duration from every customer back to the depot are 0, so a route ends at its last customer." : undefined,
-    engine: $("engineNote").dataset.engine || "PyVRP 0.14.1 (iterated local search), WebAssembly",
+    openRoutesNote: doc.open && !hasLatency(doc) ? "Open routes: the distance and duration from every customer back to the depot are 0, so a route ends at its last customer." : undefined,
+    engine: hasLatency(doc) ? LATENCY_ENGINE : $("engineNote").dataset.engine || "PyVRP 0.14.1 (iterated local search), WebAssembly",
     seed: run.seed, timeLimitSeconds: run.timeLimit, maxIterations: run.maxIterations,
     iterations: run.final ? run.final.iterations : result.iterations,
     elapsedSeconds: run.final ? +run.final.elapsed.toFixed(3) : null,
     objective: shown(result.cost, doc), objectiveInUnits: result.cost !== null ? shown(result.cost, doc) / doc.scale : null,
     objectiveWithVehicleCost: doc.fleetFirst ? result.cost : undefined,
     distance: result.distance,
+    ...(hasLatency(doc) ? (() => {
+      const lat = latencyOfRoutes(doc, result.routes);
+      return { latency: { total: lat.total, routes: lat.routes.map((r) => ({ latency: r.latency, endTime: r.end, arrivalTimes: r.arrivals })),
+                          note: "Latency is the sum of the arrival times at the customers; a vehicle leaves at time 0 and drives at speed 1 along straight lines (unrounded distances); the way back does not count. 'objective' and 'distance' are these values times 'scale', rounded; the values in 'latency' are not rounded." } };
+    })() : {}),
     ...(hasPrizes(doc) ? { optionalCustomers: { notVisited: notVisited(doc, result.routes), prizesNotCollected: uncollected(doc, result.routes).prize,
                                                 note: "The objective is the distance plus the prizes of the customers that are not visited (in solver units)." } } : {}),
     ...(hasGroups(doc) ? { customerGroups: { groups: doc.groups.length, groupsServed: groupsServed(doc, result.routes).served,
@@ -394,7 +469,7 @@ function download() {
   };
   count("download-variants");
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
-  const a = el("a", { href: url, download: `${doc.id}${doc.open ? "-open" : ""}${doc.fleetFirst ? "-fleet" : ""}${doc.maxVehicles ? `-max${doc.maxVehicles}` : ""}-seed${run.seed}.json` });
+  const a = el("a", { href: url, download: `${doc.id}${doc.open && !hasLatency(doc) ? "-open" : ""}${doc.fleetFirst ? "-fleet" : ""}${doc.maxVehicles ? `-max${doc.maxVehicles}` : ""}-seed${run.seed}.json` });
   document.body.append(a);
   a.click();
   a.remove();
@@ -564,7 +639,11 @@ function downloadLP() {
 count(location.pathname, true);
 initInstanceSource();
 $("solveBtn").addEventListener("click", solve);
-$("stopBtn").addEventListener("click", () => { if (state.running) state.worker.postMessage({ type: "stop" }); });
+$("stopBtn").addEventListener("click", () => {
+  if (!state.running) return;
+  if (state.run && state.run.latency) endLatency("Stopped. The latency engine returns its result only when a run ends, so this run's result is dropped. Use a shorter time limit or an iteration limit to get a result sooner.");
+  else state.worker.postMessage({ type: "stop" });
+});
 $("dlBtn").addEventListener("click", download);
 $("exactBtn").addEventListener("click", runExact);
 $("exactStop").addEventListener("click", () => { if (state.exact.running) endExact("", false, true); });
