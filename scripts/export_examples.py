@@ -98,6 +98,15 @@ EXAMPLES = [
      "rule was chosen here. The problem is the VRP with simultaneous delivery and pick-up of Dethloff, J. (2001), "
      "OR Spektrum 23(1), 79-96. No best-known value exists.",
      "", None, None, 1),
+    ("C1_10_1", "{inst}/PCVRPTW/C1_10_1.vrp", "dimacs", "PCVRPTW",
+     "C1_10_1 (1000 customers, optional with prizes, time windows)",
+     "Prize-collecting instance of the PyVRP benchmark instances, based on the GH1000 instances (Gehring and "
+     "Homberger). The prize of a customer is max(h q, 1), q its demand and h drawn uniformly from [0.75, 2.25], "
+     "the procedure of Bulhoes, T. et al. (2018), European Journal of Operational Research 265(2), 544-558; see also "
+     "Stenger, A. et al. (2013), EURO Journal on Transportation and Logistics 2(1-2), 57-87. The objective is the "
+     "distance plus the prizes of the customers that are not visited; the best-known value is the one listed with "
+     "the instance.",
+     "10.1007/s13676-013-0022-4", 245391),
 ]
 
 MAX_VALUE = 1 << 44  # pyvrp.constants.MAX_VALUE, the distance PyVRP puts on the edges that break the VRPB order
@@ -132,8 +141,9 @@ def truncate(doc, first):
     else:
         assert first <= doc["nc"]
         doc["nc"] = first
-        for key in ("client", "delivery", "pickup"):
-            doc[key] = doc[key][:first]
+        for key in ("client", "delivery", "pickup", "prize"):
+            if key in doc:
+                doc[key] = doc[key][:first]
         nl = doc["nd"] + first
     doc["x"], doc["y"] = doc["x"][:nl], doc["y"][:nl]
     doc["truncated"] = first   # a sub-instance made of the first customers (requests); see EXAMPLES
@@ -146,6 +156,7 @@ def convert(spec, roots):
     if len(rest) > 1 and rest[1] is not None:
         data = spd_pickups(data, rest[1])
     assert data.num_profiles == 1 and not data.num_groups
+    assert all(c.required == (c.prize == 0) for c in data.clients()), "a client is optional exactly when it has a prize"
     nd, nc, ns, dims = data.num_depots, data.num_clients, data.num_shipments, data.num_load_dimensions
     nl = nd + nc + 2 * ns
 
@@ -193,6 +204,9 @@ def convert(spec, roots):
         **({"shipments": [[num(sh.pickup.tw_early), num(sh.pickup.tw_late), num(sh.pickup.service_duration),
                            num(sh.delivery.tw_early), num(sh.delivery.tw_late), num(sh.delivery.service_duration),
                            *[int(a) for a in sh.amount]] for sh in ships]} if ns else {}),
+        # optional customers with prizes (PCVRPTW): PyVRP's reader makes a client with a prize optional and one without
+        # required, which is the convention of the app (app/assets/model.js hasPrizes); the prizes are in distance units
+        **({"prize": [int(c.prize) for c in data.clients()]} if any(c.prize or not c.required for c in data.clients()) else {}),
         "vehicleTypes": [[num(v.num_available), v.start_depot, v.end_depot, num(v.fixed_cost),
                           num(v.tw_early), num(v.tw_late), num(v.shift_duration), num(v.max_distance),
                           num(v.unit_distance_cost), num(v.unit_duration_cost)]

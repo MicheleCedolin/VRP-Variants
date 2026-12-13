@@ -50,12 +50,13 @@ export function buildMatrices(doc) {
 // has a fixed cost of its own (with fixed costs the order would only be approximate).
 // scripts/export_instance.py fleet_first() computes the same number for the Python parity tests.
 export function canFleetFirst(doc) {
-  return doc.vehicleTypes.every((v) => v[3] === 0) && !hasBackhaulRule(doc);
+  return doc.vehicleTypes.every((v) => v[3] === 0) && !hasBackhaulRule(doc) && !hasPrizes(doc);
 }
 
 // Why "fewer vehicles first" is not offered, for the note under the box ("" when it is offered).
 export function fleetFirstBlocker(doc) {
   if (hasBackhaulRule(doc)) return "Not offered for this instance: the rule that deliveries come before pickups is built from very large distances, which would make the extra cost per vehicle too large for the search.";
+  if (hasPrizes(doc)) return "Not offered for this instance: its customers are optional, so the objective also contains the prizes of the customers that are not visited, and the extra cost per vehicle could no longer be told apart from them.";
   if (!doc.vehicleTypes.every((v) => v[3] === 0)) return "Not offered for this instance: its vehicles have fixed costs, which already weigh the fleet size against the distance.";
   return "";
 }
@@ -81,7 +82,7 @@ export function limitFleet(doc, k) {
 // Fewest vehicles that the load alone needs: per load dimension the total delivery, and the total pickup, over the
 // capacity, rounded up. 0 when this cannot be said (pickup and delivery requests, an unlimited capacity).
 export function minVehicles(doc) {
-  if (numShipments(doc) || !canLimitFleet(doc)) return 0;
+  if (numShipments(doc) || !canLimitFleet(doc) || hasPrizes(doc)) return 0; // optional customers: no load bound
   let lb = 1;
   for (let d = 0; d < doc.dims; d++) {
     const cap = doc.capacity[0][d];
@@ -129,6 +130,35 @@ export const BACKHAUL_BLOCK = 2 ** 44; // pyvrp.constants.MAX_VALUE
 
 export function hasBackhaulRule(doc) {
   return Boolean(doc.matrices && doc.matrices.backhaul);
+}
+
+// Optional customers with prizes (PCVRPTW; PyVRP: a client with a prize is optional, one without is required). The
+// solution cost is the distance plus the prizes of the customers that are not visited, so a prize is the price of
+// leaving a customer out. doc.prize[c] is in the units of the distances (already multiplied by the scale).
+export function hasPrizes(doc) {
+  return Boolean(doc) && Array.isArray(doc.prize) && doc.prize.some((p) => p > 0);
+}
+
+// The numbers (1-based, as in the route table) of the customers that no route visits.
+export function notVisited(doc, routes) {
+  const seen = new Set();
+  for (const r of routes) for (const c of r.visits) seen.add(c);
+  const out = [];
+  for (let c = 0; c < doc.nc; c++) if (!seen.has(c)) out.push(c + 1);
+  return out;
+}
+
+// The customers that no route visits, and the sum of their prizes (what the objective pays for leaving them out).
+export function uncollected(doc, routes) {
+  const seen = new Set();
+  for (const r of routes) for (const c of r.visits) seen.add(c);
+  let count = 0, prize = 0;
+  for (let c = 0; c < doc.nc; c++) {
+    if (seen.has(c)) continue;
+    count++;
+    prize += doc.prize ? doc.prize[c] : 0;
+  }
+  return { count, prize };
 }
 
 function applyBackhaulRule(dist, doc) {
@@ -187,6 +217,8 @@ export function docToArrays(doc) {
     vt: types.flat().map(big),
     cap: doc.capacity.flat().map(big),
     dist: dist.map(big), dur: dur.map(big),
+    // per customer: prize, required (0 for a customer with a prize); empty when no customer is optional
+    extra: hasPrizes(doc) ? doc.prize.flatMap((p) => [p, p > 0 ? 0 : 1]).map(big) : [],
   };
 }
 
@@ -202,6 +234,7 @@ export function features(doc) {
   if (hasBackhaulRule(doc)) tags.push("deliveries before pickups");
   else if (doc.pickup.some((p, i) => p.some((v) => v > 0) && doc.delivery[i].some((v) => v > 0))) tags.push("simultaneous pickup and delivery");
   else if (doc.pickup.some((p) => p.some((v) => v > 0))) tags.push("pickups");
+  if (hasPrizes(doc)) tags.push("optional customers with prizes");
   if (doc.vehicleTypes.some((v) => v[3] !== 0)) tags.push("fixed vehicle costs");
   if (doc.open) tags.push("open routes");
   if (doc.fleetFirst) tags.push("fewer vehicles first");
@@ -219,7 +252,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
 
   const sep = [";", "\t", ","].find((s) => lines[0].includes(s)) ?? ",";
   const rows = lines.map((l) => l.split(sep).map((c) => c.trim()));
-  let col = { x: 0, y: 1, demand: 2, ready: 3, due: 4, service: 5, backhaul: -1 };
+  let col = { x: 0, y: 1, demand: 2, ready: 3, due: 4, service: 5, backhaul: -1, prize: -1 };
   if (rows[0].some((c) => c !== "" && Number.isNaN(Number(c)))) {
     const head = rows.shift().map((c) => c.toLowerCase());
     const find = (...names) => head.findIndex((h) => names.includes(h));
@@ -230,6 +263,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
       due: find("due", "due_date", "tw_late", "late", "end"),
       service: find("service", "service_time", "service_duration"),
       backhaul: find("backhaul", "pickup", "pick_up"),
+      prize: find("prize", "prizes", "profit", "reward"),
     };
     if (col.x < 0 || col.y < 0 || col.demand < 0)
       throw new Error("The header must contain x, y and demand columns.");
@@ -244,7 +278,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
   const opt = (r, k, dflt) => (k >= 0 && r[k] !== undefined && r[k] !== "" ? Number(r[k]) : dflt);
   const t = (v) => (v === INF ? INF : Math.trunc(v * scale));
 
-  const x = [], y = [], client = [], delivery = [], pickup = [];
+  const x = [], y = [], client = [], delivery = [], pickup = [], prize = [];
   let depot = null;
   rows.forEach((r, i) => {
     const line = i + 1;
@@ -267,6 +301,9 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
       if (Number.isNaN(back) || back < 0) throw new Error(`Row ${line}: the backhaul quantity must be a number that is not negative.`);
       if (back > capacity) throw new Error(`Row ${line}: backhaul quantity ${back} exceeds the vehicle capacity ${capacity}.`);
       pickup.push([back]);
+      const pz = opt(r, col.prize, 0);
+      if (Number.isNaN(pz) || pz < 0) throw new Error(`Row ${line}: the prize must be a number that is not negative.`);
+      prize.push(t(pz));
     }
   });
 
@@ -283,6 +320,7 @@ export function csvToDoc(text, { capacity, vehicles, rounding, name, backhaulFir
     id: "custom", name: name || "Your table", variant: "", reference: "", doi: "", scale, rounding,
     bks: null, nd: 1, nc, dims: 1, x, y,
     depot: [depot], client, delivery, pickup,
+    ...(prize.some((p) => p > 0) ? { prize } : {}),
     vehicleTypes: [[fleet, 0, 0, 0, depot[0], depot[1], INF, INF, 1, 0]],
     capacity: [[Math.round(capacity)]],
     matrices: { formula: "euclid", round: rounding === "dimacs" ? "dimacs" : "round", ...(rule ? { backhaul: true } : {}) },

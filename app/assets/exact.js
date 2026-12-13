@@ -34,7 +34,7 @@
 // divides times and costs by the scale, and loads by their common divisor, so that its numbers stay moderate; the
 // objective and the bound are given back in solver units.
 
-import { buildMatrices, hasBackhaulRule, numLocations, numShipments } from "./model.js";
+import { buildMatrices, hasBackhaulRule, hasPrizes, numLocations, numShipments } from "./model.js";
 
 const INF = "inf";
 const isInf = (v) => v === INF || v === Infinity;
@@ -57,6 +57,7 @@ export function checkExact(doc, lim = LIMITS) {
   if (!isInf(v[6]) || !isInf(v[7])) return no("A shift duration or a distance limit per route is not modelled.");
   if (doc.fleetFirst) return no("Fewer vehicles first is not modelled; untick it to solve the distance problem exactly.");
   if (hasBackhaulRule(doc)) return no("Backhauls are not modelled yet.");
+  if (hasPrizes(doc)) return no("Optional customers with prizes are not modelled.");
   if (nc > 0 && ns > 0) return no("Customers together with pickup-and-delivery requests are not modelled.");
   if (nc > 0 && doc.pickup.some((p) => p[0] > 0)) return no("Pickups at customers are not modelled.");
   if (ns === 0 && nc > lim.customers) return no(`The exact model is for up to ${lim.customers} customers; this instance has ${nc}.`);

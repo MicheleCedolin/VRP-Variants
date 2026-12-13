@@ -185,5 +185,20 @@
   "file": "X-n101-k25-SPD.json",
   "bytes": 4270,
   "matrices": "formula"
+ },
+ {
+  "id": "C1_10_1",
+  "name": "C1_10_1 (1000 customers, optional with prizes, time windows)",
+  "variant": "PCVRPTW",
+  "reference": "Prize-collecting instance of the PyVRP benchmark instances, based on the GH1000 instances (Gehring and Homberger). The prize of a customer is max(h q, 1), q its demand and h drawn uniformly from [0.75, 2.25], the procedure of Bulhoes, T. et al. (2018), European Journal of Operational Research 265(2), 544-558; see also Stenger, A. et al. (2013), EURO Journal on Transportation and Logistics 2(1-2), 57-87. The objective is the distance plus the prizes of the customers that are not visited; the best-known value is the one listed with the instance.",
+  "doi": "10.1007/s13676-013-0022-4",
+  "scale": 10,
+  "bks": 245391,
+  "clients": 1000,
+  "depots": 1,
+  "vehicleTypes": 1,
+  "file": "C1_10_1.json",
+  "bytes": 42648,
+  "matrices": "formula"
  }
 ]

@@ -102,6 +102,21 @@ jobs:
               --instance $D/RC208.vrp --round dimacs --seeds 1 2 --iters 1000 --spd 1 $flags 2>&1 | tee -a build/parity-native.log
           done
 
+      - name: Engine parity with optional customers and prizes (PCVRPTW)
+        run: |
+          set -o pipefail
+          D=pyvrp-src/tests/data
+          I=instances-src/PCVRPTW
+          # the objective is the distance plus the prizes of the customers left out; 1000 customers, DIMACS rounding
+          .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+            --instance $I/C1_10_1.vrp $I/R2_10_5.vrp $I/RC1_10_3.vrp \
+            --round dimacs --seeds 1 2 --iters 1000 2>&1 | tee -a build/parity-native.log
+          .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+            --instance $D/OkSmallPrizes.txt --round none --seeds 1 2 --iters 1000 2>&1 | tee -a build/parity-native.log
+          # open routes
+          .venv/bin/python -I scripts/parity.py --native build/native/native_solve \
+            --instance $I/C1_10_1.vrp --round dimacs --seeds 1 2 --iters 1000 --open 2>&1 | tee -a build/parity-native.log
+
       - name: Install Emscripten
         run: |
           set -o pipefail
@@ -131,7 +146,8 @@ jobs:
           D=pyvrp-src/tests/data
           PYTHON="$PWD/.venv/bin/python" scripts/ci_wasm_parity.sh \
             build/native/native_solve build/wasm/vrp_engine.mjs 1000 \
-            $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp $D/SmallVRPSPD.vrp 2>&1 | tee build/parity-wasm.log
+            $D/RC208.vrp $D/X115-HVRP.vrp $D/PR11A.vrp $D/X-n101-50-k13.vrp $D/SmallVRPSPD.vrp \
+            $D/OkSmallPrizes.txt instances-src/PCVRPTW/C1_10_1.vrp 2>&1 | tee build/parity-wasm.log
 
       - name: App engine layer in Node (sliced session == one-shot == native)
         run: |

@@ -1,6 +1,6 @@
 // Main thread: instance selection, controls, the solving worker, live results.
 import "./offline.js";
-import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, canLimitFleet, limitFleetBlocker, limitFleet, minVehicles, splitFleetCost, fleetFirstCost, visitLabel } from "./model.js";
+import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, canLimitFleet, limitFleetBlocker, limitFleet, minVehicles, splitFleetCost, fleetFirstCost, visitLabel, hasPrizes, uncollected, notVisited } from "./model.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
 import { count } from "./count.js";
 import { checkExact, buildModel, writeLP } from "./exact.js";
@@ -84,7 +84,9 @@ function refresh() {
     const need = minVehicles(base);
     note.textContent = need && k < need
       ? `The load alone needs at least ${need} vehicles, so with ${k} no feasible solution exists.`
-      : `At most ${k} vehicles, with no extra cost per vehicle: the search must serve every customer within this fleet.${need ? ` The load alone needs at least ${need}; time windows may need more.` : ""}`;
+      : hasPrizes(base)
+        ? `At most ${k} vehicles, with no extra cost per vehicle. Customers are optional, so the search chooses which of them to serve within this fleet.`
+        : `At most ${k} vehicles, with no extra cost per vehicle: the search must serve every customer within this fleet.${need ? ` The load alone needs at least ${need}; time windows may need more.` : ""}`;
   } else note.hidden = true;
   let doc = { ...base, open, fleetFirst, bks: open || fleetFirst || limited ? null : base.bks };
   if (allowLimit && k >= 1) doc = limitFleet(doc, k);
@@ -105,6 +107,7 @@ function refresh() {
       : fleetFirst ? "Best-known values do not apply when the number of vehicles is minimised first."
       : limited ? "Best-known values do not apply when the number of vehicles is limited."
       : "No best-known value is shown for this instance."),
+    ...(hasPrizes(doc) ? [el("div", {}, "The objective is the distance plus the prizes of the customers that are not visited: a customer is worth visiting when the detour costs less than its prize.")] : []),
   );
 
   const refs = $("refs");
@@ -124,7 +127,8 @@ function refresh() {
 }
 
 function resetResults() {
-  for (const id of ["fCost", "fDist", "fRoutes", "fIter", "fTime", "fGap"]) $(id).textContent = "–";
+  for (const id of ["fCost", "fDist", "fRoutes", "fIter", "fTime", "fGap", "fSkipped", "fPrize"]) $(id).textContent = "–";
+  for (const id of ["fSkippedBox", "fPrizeBox"]) $(id).hidden = !hasPrizes(state.doc);
   $("dlBtn").disabled = true;
   $("routesBox").hidden = true;
 }
@@ -270,6 +274,11 @@ function renderRoutes(res, figures = true) {
   if (figures) {
     $("fDist").textContent = scaled(res.distance, doc.scale);
     $("fRoutes").textContent = String(res.routes.length);
+    if (hasPrizes(doc)) {
+      const u = uncollected(doc, res.routes);
+      $("fSkipped").textContent = `${fmt(u.count)} of ${fmt(doc.nc)}`;
+      $("fPrize").textContent = scaled(u.prize, doc.scale);
+    }
   }
   const colours = drawMap($("map"), doc, res.routes, doc.open);
 
@@ -297,7 +306,7 @@ function finish(msg) {
   const res = msg.result;
   state.result = res.feasible ? res : state.result;
   const text = res.feasible
-    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations. Best objective ${scaled(shown(msg.cost, doc), doc.scale)} with ${res.routes.length} routes.`
+    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations. Best objective ${scaled(shown(msg.cost, doc), doc.scale)} with ${res.routes.length} routes${hasPrizes(doc) ? `, ${fmt(doc.nc - uncollected(doc, res.routes).count)} of ${fmt(doc.nc)} customers visited` : ""}.`
     : `No feasible solution after ${sec(msg.elapsed)}. Try a longer time limit${doc.id === "custom" ? ", more vehicles or a larger capacity" : ""}.`;
   setStatus(text, !res.feasible);
   announce(text);
@@ -362,6 +371,8 @@ function download() {
     objective: shown(result.cost, doc), objectiveInUnits: result.cost !== null ? shown(result.cost, doc) / doc.scale : null,
     objectiveWithVehicleCost: doc.fleetFirst ? result.cost : undefined,
     distance: result.distance,
+    ...(hasPrizes(doc) ? { optionalCustomers: { notVisited: notVisited(doc, result.routes), prizesNotCollected: uncollected(doc, result.routes).prize,
+                                                note: "The objective is the distance plus the prizes of the customers that are not visited (in solver units)." } } : {}),
     note: "Costs are integers in the instance's solver units; divide by 'scale' for the usual units. 'customers' are numbered 1..n in instance order; with pickup-and-delivery requests, P3 is the pickup and D3 the delivery of request 3.",
     routes: result.routes.map((r) => ({ vehicleType: r.vehicleType + 1, customers: r.visits.map((c) => (c < doc.nc ? c + 1 : visitLabel(doc, c))) })),
   };

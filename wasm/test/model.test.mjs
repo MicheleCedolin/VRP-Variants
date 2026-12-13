@@ -141,3 +141,48 @@ console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine
   assert.equal(m.minVehicles(tiny), 2); // 18 over 10, rounded up
   console.log("OK   maximum number of vehicles: engine arrays, never above the instance, combined with fewer vehicles first, lower bound from the load");
 }
+
+// ---- optional customers with prizes (PCVRPTW): tables, engine arrays, unvisited customers, what is not offered
+{
+  const exact = await import(pathToFileURL(path.join(app, "assets/exact.js")).href);
+  // a customer with a prize is optional, one without a prize is required; a prize is in the units of the distances
+  // (times the scale: 10 for the DIMACS rounding)
+  const t = "x,y,demand,prize\n0,0,0,0\n5,0,2,0\n0,5,3,7\n3,3,1,2.5\n";
+  const d = m.csvToDoc(t, { capacity: 10, vehicles: 2, rounding: "round", name: "t" });
+  assert.deepEqual(d.prize, [0, 7, 2]);
+  assert.ok(m.hasPrizes(d));
+  const dd = m.csvToDoc(t, { capacity: 10, vehicles: 2, rounding: "dimacs", name: "t" });
+  assert.deepEqual(dd.prize, [0, 70, 25]);
+  assert.ok(m.features(d).includes("optional customers with prizes"));
+  // engine arrays: prize and required per customer (a customer with a prize is not required)
+  assert.deepEqual(m.docToArrays(d).extra, [0n, 1n, 7n, 0n, 2n, 0n]);
+  // without a prize column, or with all prizes zero, nothing changes: no extras, no tag
+  const plain = m.csvToDoc("x,y,demand\n0,0,0\n5,0,2\n0,5,3\n", { capacity: 10, vehicles: 2, rounding: "round", name: "t" });
+  assert.ok(!m.hasPrizes(plain) && plain.prize === undefined);
+  assert.deepEqual(m.docToArrays(plain).extra, []);
+  const zero = m.csvToDoc("x,y,demand,prize\n0,0,0,0\n5,0,2,0\n0,5,3,0\n", { capacity: 10, vehicles: 2, rounding: "round", name: "t" });
+  assert.ok(!m.hasPrizes(zero) && zero.prize === undefined);
+  assert.throws(() => m.csvToDoc("x,y,demand,prize\n0,0,0,0\n5,0,2,-1\n0,5,3,0\n", { capacity: 10, vehicles: 2, rounding: "round" }), /prize/);
+  // customers that no route visits, and their prizes
+  const u = m.uncollected(d, [{ vehicleType: 0, visits: [1] }]);
+  assert.deepEqual(u, { count: 2, prize: 0 + 2 });
+  assert.deepEqual(m.uncollected(d, [{ vehicleType: 0, visits: [0, 1, 2] }]), { count: 0, prize: 0 });
+  assert.deepEqual(m.notVisited(d, [{ vehicleType: 0, visits: [1] }]), [1, 3]);
+  // the extra cost per vehicle could not be told apart from the prizes; the load gives no lower bound for the fleet
+  assert.ok(!m.canFleetFirst(d) && /optional/.test(m.fleetFirstBlocker(d)));
+  assert.ok(m.canFleetFirst(plain));
+  assert.equal(m.minVehicles(d), 0);
+  // the exact model does not cover them
+  assert.equal(exact.checkExact(d).ok, false);
+  assert.match(exact.checkExact(d).reason, /prizes/);
+  assert.equal(exact.checkExact(plain).ok, true);
+  // the bundled example: every customer has a prize, none is required
+  const pc = JSON.parse(await readFile(path.join(app, "examples/C1_10_1.json"), "utf8"));
+  assert.equal(pc.prize.length, pc.nc);
+  assert.ok(pc.prize.every((p) => p > 0));
+  const ex = m.docToArrays(pc).extra;
+  assert.equal(ex.length, 2 * pc.nc);
+  assert.ok(ex.every((v, i) => (i % 2 === 0 ? v > 0n : v === 0n)));
+  assert.ok(!m.canFleetFirst(pc));
+  console.log("OK   optional customers with prizes: tables, engine arrays, unvisited customers, fleet rules, exact model refused");
+}

@@ -438,6 +438,7 @@ PvInstance *buildInstance(int32_t numDepots,
                           int64_t const *clientData,
                           int64_t const *delivery,
                           int64_t const *pickup,
+                          int64_t const *clientExtra,
                           int64_t const *shipmentData,
                           int32_t numVehicleTypes,
                           int64_t const *vehicleTypes,
@@ -472,12 +473,19 @@ PvInstance *buildInstance(int32_t numDepots,
             pick.emplace_back(pickup ? pickup[i * dims + d] : 0);
         }
 
+        // Optional clients: prize = cost of not visiting, required = 0 (see PV_CL_EXTRA in the header).
+        Cost const prize = clientExtra ? Cost(clientExtra[PV_CL_EXTRA * i + 0]) : Cost(0);
+        bool const required = clientExtra ? clientExtra[PV_CL_EXTRA * i + 1] != 0 : true;
+
         clients.emplace_back(nd + i,
                              del,
                              pick,
                              Duration(clientData[3 * i + 0]),
                              Duration(clientData[3 * i + 1]),
-                             Duration(clientData[3 * i + 2]));
+                             Duration(clientData[3 * i + 2]),
+                             Duration(0),  // release time
+                             prize,
+                             required);
     }
 
     std::vector<VehicleType> vehTypes;
@@ -573,7 +581,7 @@ PvInstance *pv_instance_create(int32_t numDepots,
 try
 {
     return buildInstance(numDepots, numClients, 0, numDepots + numClients, numDims, x, y, depotData, clientData,
-                         delivery, pickup, nullptr, numVehicleTypes, vehicleTypes, capacity, dist, dur);
+                         delivery, pickup, nullptr, nullptr, numVehicleTypes, vehicleTypes, capacity, dist, dur);
 }
 catch (std::exception const &e)
 {
@@ -606,7 +614,42 @@ PvInstance *pv_instance_create_pd(int32_t numDepots,
 try
 {
     return buildInstance(numDepots, numClients, numShipments, numLocations, numDims, x, y, depotData, clientData,
-                         delivery, pickup, shipmentData, numVehicleTypes, vehicleTypes, capacity, dist, dur);
+                         delivery, pickup, nullptr, shipmentData, numVehicleTypes, vehicleTypes, capacity, dist, dur);
+}
+catch (std::exception const &e)
+{
+    lastError = e.what();
+    return nullptr;
+}
+catch (...)
+{
+    lastError = "unknown error";
+    return nullptr;
+}
+
+PvInstance *pv_instance_create_x(int32_t numDepots,
+                                 int32_t numClients,
+                                 int32_t numShipments,
+                                 int32_t numLocations,
+                                 int32_t numDims,
+                                 int64_t const *x,
+                                 int64_t const *y,
+                                 int64_t const *depotData,
+                                 int64_t const *clientData,
+                                 int64_t const *delivery,
+                                 int64_t const *pickup,
+                                 int64_t const *clientExtra,
+                                 int64_t const *shipmentData,
+                                 int32_t numVehicleTypes,
+                                 int64_t const *vehicleTypes,
+                                 int64_t const *capacity,
+                                 int64_t const *dist,
+                                 int64_t const *dur)
+try
+{
+    return buildInstance(numDepots, numClients, numShipments, numLocations, numDims, x, y, depotData, clientData,
+                         delivery, pickup, clientExtra, shipmentData, numVehicleTypes, vehicleTypes, capacity, dist,
+                         dur);
 }
 catch (std::exception const &e)
 {

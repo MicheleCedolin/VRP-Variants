@@ -82,6 +82,33 @@ PvInstance *pv_instance_create_pd(int32_t numDepots,
                                   int64_t const *dist,
                                   int64_t const *dur);
 
+// Number of int64 fields per client in `clientExtra` of pv_instance_create_x():
+//   0 prize (cost of leaving the client unvisited)   1 required (1: must be visited, 0: optional)
+// A client with required = 0 may be left out of every route; the solution cost then includes its prize
+// (cost = distance + fixed vehicle costs + prizes of the clients that are not visited), as in PyVRP.
+#define PV_CL_EXTRA 2
+
+// Same as pv_instance_create_pd, with per-client extras (optional clients with prizes).
+//   clientExtra      : numClients * PV_CL_EXTRA values (NULL: every client required, no prizes)
+PvInstance *pv_instance_create_x(int32_t numDepots,
+                                 int32_t numClients,
+                                 int32_t numShipments,
+                                 int32_t numLocations,
+                                 int32_t numDims,
+                                 int64_t const *x,
+                                 int64_t const *y,
+                                 int64_t const *depotData,
+                                 int64_t const *clientData,
+                                 int64_t const *delivery,
+                                 int64_t const *pickup,
+                                 int64_t const *clientExtra,
+                                 int64_t const *shipmentData,
+                                 int32_t numVehicleTypes,
+                                 int64_t const *vehicleTypes,
+                                 int64_t const *capacity,
+                                 int64_t const *dist,
+                                 int64_t const *dur);
+
 void pv_instance_free(PvInstance *inst);
 
 // Called every `progressEvery` iterations and whenever a new best solution is

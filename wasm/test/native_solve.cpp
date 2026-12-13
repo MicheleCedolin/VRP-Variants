@@ -31,8 +31,9 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    // First line: nd nc dims nvt [ns]; ns (number of shipments) is optional and 0 when missing
-    int64_t nd, nc, dims, nvt, ns = 0;
+    // First line: nd nc dims nvt [ns [nx]]; ns (number of shipments) is optional and 0 when missing; nx is the
+    // number of extra fields after the pickups of every client (0, or PV_CL_EXTRA: prize and required)
+    int64_t nd, nc, dims, nvt, ns = 0, nx = 0;
     {
         std::string first;
         std::getline(in, first);
@@ -40,11 +41,18 @@ int main(int argc, char **argv)
         head >> nd >> nc >> dims >> nvt;
         if (!(head >> ns))
             ns = 0;
+        if (!(head >> nx))
+            nx = 0;
+        if (nx != 0 && nx != PV_CL_EXTRA)
+        {
+            std::fprintf(stderr, "unsupported number of client fields: %lld\n", static_cast<long long>(nx));
+            return 2;
+        }
     }
     auto const nl = nd + nc + 2 * ns;
 
     std::vector<int64_t> x(nl), y(nl), depot(3 * nd), client(3 * nc);
-    std::vector<int64_t> del(nc * dims), pick(nc * dims);
+    std::vector<int64_t> del(nc * dims), pick(nc * dims), extra(nc * nx);
     std::vector<int64_t> vt(nvt * PV_VT_FIELDS), cap(nvt * dims);
     std::vector<int64_t> dist(nl * nl), dur(nl * nl);
 
@@ -59,6 +67,8 @@ int main(int argc, char **argv)
             in >> del[i * dims + d];
         for (int64_t d = 0; d != dims; ++d)
             in >> pick[i * dims + d];
+        for (int64_t k = 0; k != nx; ++k)
+            in >> extra[i * nx + k];
     }
     for (int64_t t = 0; t != nvt; ++t)
     {
@@ -81,10 +91,10 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    auto *inst = pv_instance_create_pd(nd, nc, ns, nl, dims, x.data(), y.data(),
-                                       depot.data(), client.data(), del.data(),
-                                       pick.data(), ship.data(), nvt, vt.data(),
-                                       cap.data(), dist.data(), dur.data());
+    auto *inst = pv_instance_create_x(nd, nc, ns, nl, dims, x.data(), y.data(),
+                                      depot.data(), client.data(), del.data(),
+                                      pick.data(), nx ? extra.data() : nullptr, ship.data(), nvt, vt.data(),
+                                      cap.data(), dist.data(), dur.data());
     if (!inst)
     {
         std::fprintf(stderr, "instance error: %s\n", pv_last_error());

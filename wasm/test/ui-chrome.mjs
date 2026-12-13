@@ -307,6 +307,39 @@ try {
     else ok(`csv-spd: 9 customers served in ${rows.length} routes, load on board within capacity`);
   }
 
+  // ---- 2d. optional customers with prizes: a table with a prize column. The far customer with a prize of 1 is not
+  // worth the trip and is left out; the page must say so, and the objective must be the distance plus that prize
+  {
+    const problems = [];
+    await page.click('.seg button[data-src="csv"]');
+    await setVal("#csvText", ["x,y,demand,prize", "50,50,0,0", "55,50,2,100", "50,56,2,100", "45,50,2,100", "50,44,2,100",
+      "500,500,2,1", "10,10,2,0"].join("\n"));
+    await setVal("#csvCap", 10);
+    await setVal("#csvVeh", 3);
+    await page.click("#csvUse");
+    await page.waitForFunction("!document.getElementById('instInfo').hidden && /6 customers/.test(document.getElementById('instInfo').textContent)", { timeout: 5000 });
+    const chips = await page.$$eval(".chip", (els) => els.map((e) => e.textContent));
+    if (!chips.includes("optional customers with prizes")) problems.push(`chips: ${chips.join(", ")}`);
+    if (!/distance plus the prizes/.test(await text("#instInfo"))) problems.push("objective explanation missing");
+    if (!(await page.$eval("#fleetFirst", (e) => e.disabled))) problems.push("fewer-vehicles box not disabled");
+    await setVal("#maxIter", 300);
+    await page.click("#solveBtn");
+    await finish();
+    const num = (v) => Number(v.replace(/,/g, ""));
+    const objective = num(await text("#fCost")), dist = num(await text("#fDist")), lost = num(await text("#fPrize"));
+    const skipped = await text("#fSkipped");
+    const rows = await page.$$eval("#routesTable tbody tr", (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
+    const served = rows.flatMap((r) => r[r.length - 1].split("→").map((x) => Number(x.trim()))).sort((a, b) => a - b);
+    if (await page.evaluate(() => document.body.dataset.state) !== "done") problems.push("not solved");
+    if (JSON.stringify(served) !== JSON.stringify([1, 2, 3, 4, 6])) problems.push(`customers served: ${served.join(",")}`);
+    if (skipped !== "1 of 6") problems.push(`customers not visited: ${skipped}`);
+    if (lost !== 1) problems.push(`prizes not collected: ${lost}`);
+    if (objective !== dist + lost) problems.push(`objective ${objective} != distance ${dist} + prizes ${lost}`);
+    report.cases.push({ id: "csv-prize", routes: rows.length, objective, dist, lost, problems });
+    if (problems.length) fail("csv-prize: " + problems.join("; "));
+    else ok(`csv-prize: 5 of 6 customers served, objective ${objective} = distance ${dist} + prize ${lost}`);
+  }
+
   // ---- 3. stop button: ends quickly, keeps the best solution
   await page.click('.seg button[data-src="example"]');
   await (await page.$$(".card"))[0].click();

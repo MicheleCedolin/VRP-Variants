@@ -93,16 +93,20 @@ def export(data: pyvrp.ProblemData, path: str) -> None:
     assert sorted(order) == list(range(data.num_locations)), "locations are not a permutation"
     locs = data.locations()
 
-    lines = [f"{nd} {nc} {dims} {data.num_vehicle_types} {ns}"]
+    # optional clients with prizes: every client row ends with prize and required (header field 6 = 2)
+    prized = any(c.prize or not c.required for c in data.clients())
+    lines = [f"{nd} {nc} {dims} {data.num_vehicle_types} {ns}" + (" 2" if prized else "")]
     for k in order:
         lines.append(f"{round(locs[k].x)} {round(locs[k].y)}")
     for depot in data.depots():
         lines.append(f"{depot.tw_early} {depot.tw_late} {depot.service_duration}")
 
     for c in data.clients():
-        if c.release_time or c.prize or not c.required or c.group is not None:
-            raise ValueError("optional clients/release times are not supported")
+        if c.release_time or c.group is not None:
+            raise ValueError("release times and client groups are not supported")
         row = [c.service_duration, c.tw_early, c.tw_late, *c.delivery, *c.pickup]
+        if prized:
+            row += [c.prize, int(c.required)]
         lines.append(" ".join(map(str, row)))
 
     for v in data.vehicle_types():
