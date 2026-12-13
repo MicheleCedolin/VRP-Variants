@@ -53,9 +53,10 @@ def shrink_blocked(data: pyvrp.ProblemData) -> pyvrp.ProblemData:
 
 def spd_pickups(data: pyvrp.ProblemData, seed: int = 1) -> pyvrp.ProblemData:
     """Simultaneous pickup and delivery (VRPSPD) derived from a delivery-only instance: every customer also has a
-    pickup of round((0.5 + r) * delivery), r uniform in [0, 1) from numpy's default_rng(seed). The rule was chosen
-    here (it was not checked against the instance generators of the VRPSPD literature, e.g. Dethloff 2001), and the
-    resulting instances are NOT instances of the literature. scripts/export_examples.py and the browser tests use it."""
+    pickup of round((0.5 + r) * delivery), r uniform in [0, 1) from numpy's default_rng(seed). The rule is the one of
+    the random instances of Dethloff (2001), P = (0.5 + r) D with r uniform on [0, 1]; the customers, deliveries and
+    capacity are those of the delivery-only instance, so the resulting instances are NOT instances of the literature.
+    scripts/export_examples.py and the browser tests use it."""
     import numpy as np
 
     if data.num_load_dimensions != 1 or data.num_shipments:

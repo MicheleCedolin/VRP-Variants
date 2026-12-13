@@ -42,7 +42,7 @@ EXAMPLES = [
      "10.1287/opre.35.2.254", 7761),
     ("PR11A", "{inst}/MDVRPTW/PR11A.vrp", "dimacs", "MDVRPTW",
      "PR11A (360 customers, 4 depots, time windows)",
-     "Vidal, T. et al. (2013). A hybrid genetic algorithm with adaptive diversity management for a large "
+     "Vidal, T., Crainic, T. G., Gendreau, M. and Prins, C. (2013). A hybrid genetic algorithm with adaptive diversity management for a large "
      "class of vehicle routing problems with time-windows. Computers & Operations Research 40(1), 475-489.",
      "10.1016/j.cor.2012.07.018", None),
     ("X101-FSMFD", "{inst}/HFVRP/X101-FSMFD.vrp", "round", "HFVRP",
@@ -97,15 +97,19 @@ EXAMPLES = [
      "Generated for this app, not an instance of the literature: the customers and deliveries of X-n101-k25 "
      "(Uchoa, E. et al. 2017, European Journal of Operational Research 257(3), 845-858), and for every customer a "
      "pickup of round((0.5 + r) times its delivery), r drawn uniformly from [0, 1) with numpy default_rng(1). The "
-     "rule was chosen here. The problem is the VRP with simultaneous delivery and pick-up of Dethloff, J. (2001), "
-     "OR Spektrum 23(1), 79-96. No best-known value exists.",
+     "pickup rule is the one of the random instances of Dethloff, J. (2001), OR Spektrum 23(1), 79-96 (pickup = "
+     "(0.5 + r) times the delivery, r uniform on [0, 1]); the customers, deliveries, capacity and rounding are those "
+     "of X-n101-k25, so the instance is not one of Dethloff's. The problem is the VRP with simultaneous delivery "
+     "and pick-up. No best-known value exists.",
      "", None, None, 1),
     ("C1_10_1", "{inst}/PCVRPTW/C1_10_1.vrp", "dimacs", "PCVRPTW",
      "C1_10_1 (1000 customers, optional with prizes, time windows)",
      "Prize-collecting instance of the PyVRP benchmark instances, based on the GH1000 instances (Gehring and "
      "Homberger). The prize of a customer is max(h q, 1), q its demand and h drawn uniformly from [0.75, 2.25], "
      "the procedure of Bulhoes, T., Ha, M. H., Martinelli, R. and Vidal, T. (2018), European Journal of Operational Research 265(2), 544-558; see also "
-     "Stenger, A., Schneider, M. and Goeke, D. (2013), EURO Journal on Transportation and Logistics 2(1-2), 57-87. The objective is the "
+     "Stenger, A., Schneider, M. and Goeke, D. (2013), EURO Journal on Transportation and Logistics 2(1-2), 57-87 (their "
+     "model also has a minimum demand for the own fleet and a non-linear subcontracting cost, which are not modelled "
+     "here). The objective is the "
      "distance plus the prizes of the customers that are not visited; the best-known value is the one listed with "
      "the instance.",
      "10.1007/s13676-013-0022-4", 245391),
@@ -125,7 +129,7 @@ EXAMPLES = [
      "customers; distances scaled by 1000. The best-known value is the one listed with the instance.",
      "10.1080/03155986.2001.11732443", 1655420),
     ("M-n101-k10-C34-V4", "{inst}/GVRP/M-n101-k10-C34-V4.vrp", "round", "GVRP",
-     "M-n101-k10-C34-V4 (100 customers in 30 groups, one visit per group)",
+     "M-n101-k10-C34-V4 (100 customers in 34 clusters: 30 groups and 4 single customers, one visit per cluster)",
      "Bektas, T., Erdogan, G. and Roepke, S. (2011). Formulations and branch-and-cut algorithms for the generalized "
      "vehicle routing problem. Transportation Science 45(3), 299-316. Instance as distributed with the PyVRP "
      "benchmark instances (coordinates rounded to integers; groups with a single customer are left out as in "
