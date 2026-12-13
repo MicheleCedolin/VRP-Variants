@@ -83,7 +83,7 @@
    "lines": 4,
    "summary": "optimum 461.1 with 4 vehicles in the page, published 461.1; PyVRP found 461.1; the optimum is 461.1. PyVRP's solution is optimal.",
    "compare": "PyVRP found 461.1; the optimum is 461.1. PyVRP's solution is optimal.",
-   "line": "Optimal objective 461.1, proven in 2.05 s.",
+   "line": "Optimal objective 461.1, proven in 2.07 s.",
    "seg": true,
    "buttons": [
     false,
@@ -115,12 +115,12 @@
    "problems": [],
    "status": "Time limit",
    "cost": "137.5",
-   "lb": "109.0",
-   "gap": "20.73 %",
-   "nodes": "3,949",
-   "line": "Time limit reached. Best objective 137.5, lower bound 109.0, gap 20.73 %.",
-   "compare": "PyVRP found 137.5. The lower bound is 109.0, so PyVRP is at most 26.15 % above the optimum.",
-   "summary": "Time limit: objective 137.5, lower bound 109.0, gap 20.73 %"
+   "lb": "108.9",
+   "gap": "20.80 %",
+   "nodes": "3,819",
+   "line": "Time limit reached. Best objective 137.5, lower bound 108.9, gap 20.80 %.",
+   "compare": "PyVRP found 137.5. The lower bound is 108.9, so PyVRP is at most 26.26 % above the optimum.",
+   "summary": "Time limit: objective 137.5, lower bound 108.9, gap 20.80 %"
   },
   {
    "id": "RC208-10 [stop]",
