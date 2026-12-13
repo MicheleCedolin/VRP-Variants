@@ -207,6 +207,17 @@ try {
     if (!/^(Optimal|No solution)$/.test(got.status)) pr.push("status " + got.status);
     case_("csv table [exact]", pr, { ...got, summary: `${got.status}, objective ${got.cost}, ${got.rows} routes` });
   }
+
+  // ---- 7. a limit on the number of vehicles reaches the model: 24 units of demand at capacity 10 need 3 vehicles
+  await page.$eval("#maxVeh", (e) => { e.value = "2"; e.dispatchEvent(new Event("change", { bubbles: true })); });
+  await page.click("#exactBtn");
+  await exactDone();
+  {
+    const got = { status: await text("#xStatus"), line: await text("#exactStatus") };
+    const pr = [];
+    if (got.status !== "No solution exists") pr.push("status " + got.status);
+    case_("csv table [exact, at most 2 vehicles]", pr, { ...got, summary: `${got.status}` });
+  }
 } catch (e) {
   fail("test aborted: " + e.message);
   try { await (await browser.pages())[1]?.screenshot({ path: path.join(outDir, "ui-exact-abort.png") }); } catch {}

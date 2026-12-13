@@ -243,6 +243,31 @@ try {
   else ok(`csv-table: 12 customers served in ${csvRows.length} routes, capacities respected`);
   await page.screenshot({ path: path.join(outDir, "ui-csv.png") });
 
+  // ---- 2b. maximum number of vehicles: the note, the limit in the instance info, an impossible limit is reported,
+  // a feasible one is respected (the table above needs at least 5 vehicles for a total demand of 46 at capacity 10)
+  {
+    const setChange = (sel, v) => page.$eval(sel, (e, val) => { e.value = val; e.dispatchEvent(new Event("change", { bubbles: true })); }, String(v));
+    const problems = [];
+    await setChange("#maxVeh", 2);
+    const note2 = await text("#maxVehNote");
+    if (!/at least 5 vehicles/.test(note2)) problems.push(`note for 2: ${note2}`);
+    if (!/at most 2 vehicles/.test(await text("#instInfo"))) problems.push("limit not in the instance info");
+    await page.click("#solveBtn");
+    await finish();
+    if (await page.evaluate(() => document.body.dataset.state) !== "infeasible") problems.push("a limit of 2 vehicles was not reported as infeasible");
+    await setChange("#maxVeh", 5);
+    await page.click("#solveBtn");
+    await finish();
+    const st5 = await page.evaluate(() => document.body.dataset.state);
+    const rows5 = await page.$$eval("#routesTable tbody tr", (r) => r.length);
+    if (st5 === "done" && (rows5 > 5 || rows5 < 5)) problems.push(`limit 5 gave ${rows5} routes`);
+    await setChange("#maxVeh", "");
+    if (await page.$eval("#maxVehNote", (e) => !e.hidden)) problems.push("note still shown after clearing the limit");
+    report.cases.push({ id: "max-vehicles", state5: st5, routes5: rows5, problems });
+    if (problems.length) fail("max-vehicles: " + problems.join("; "));
+    else ok(`max-vehicles: 2 vehicles reported as impossible, 5 vehicles ${st5 === "done" ? `used ${rows5} routes` : "found no feasible solution in 300 iterations"}, note and instance info follow the box`);
+  }
+
   // a table that cannot be used must leave the page working and say why
   await setVal("#csvText", "x,y,demand\n0,0,0\n1,1,50\n2,2,3");
   await page.click("#csvUse");

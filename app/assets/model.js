@@ -60,6 +60,39 @@ export function fleetFirstBlocker(doc) {
   return "";
 }
 
+// A hard limit on the number of vehicles. It is the vehicle count of PyVRP's vehicle type, with no extra cost per
+// vehicle, so the search has to serve every customer with at most k vehicles (a different, usually harder problem
+// than the instance's own fleet). With several vehicle types a single number would not say which type is limited,
+// so the limit is offered for one vehicle type only.
+export function canLimitFleet(doc) {
+  return doc.vehicleTypes.length === 1;
+}
+
+export function limitFleetBlocker(doc) {
+  return canLimitFleet(doc) ? "" : "Not offered for this instance: it has several vehicle types, and one number would not say which of them is limited.";
+}
+
+// The same instance with at most k vehicles (never more than the instance already allows).
+export function limitFleet(doc, k) {
+  const kk = Math.max(1, Math.floor(k));
+  return { ...doc, maxVehicles: kk, vehicleTypes: doc.vehicleTypes.map((v) => [Math.min(v[0], kk), ...v.slice(1)]) };
+}
+
+// Fewest vehicles that the load alone needs: per load dimension the total delivery, and the total pickup, over the
+// capacity, rounded up. 0 when this cannot be said (pickup and delivery requests, an unlimited capacity).
+export function minVehicles(doc) {
+  if (numShipments(doc) || !canLimitFleet(doc)) return 0;
+  let lb = 1;
+  for (let d = 0; d < doc.dims; d++) {
+    const cap = doc.capacity[0][d];
+    if (!(Number.isFinite(cap) && cap > 0)) continue;
+    const del = doc.delivery.reduce((a, q) => a + q[d], 0);
+    const pick = doc.pickup.reduce((a, q) => a + q[d], 0);
+    lb = Math.max(lb, Math.ceil(Math.max(del, pick) / cap));
+  }
+  return lb;
+}
+
 export function fleetFirstCost(doc) {
   const { nd } = doc;
   const n = numLocations(doc);
@@ -171,6 +204,7 @@ export function features(doc) {
   if (doc.vehicleTypes.some((v) => v[3] !== 0)) tags.push("fixed vehicle costs");
   if (doc.open) tags.push("open routes");
   if (doc.fleetFirst) tags.push("fewer vehicles first");
+  if (doc.maxVehicles) tags.push(`at most ${doc.maxVehicles} vehicles`);
   return tags;
 }
 

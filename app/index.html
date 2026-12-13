@@ -57,6 +57,8 @@
         </div>
         <label class="chk"><input type="checkbox" id="openRoutes"> Open routes: vehicles do not return to the depot (OVRP)</label>
         <label class="chk"><input type="checkbox" id="fleetFirst"> Fewer vehicles first: minimise the number of vehicles, then the distance</label>
+        <label class="fld">Maximum number of vehicles (optional) <input type="number" id="maxVeh" min="1" step="1" placeholder="no limit"></label>
+        <p class="note" id="maxVehNote" hidden></p>
         <p class="note" id="fleetNote" hidden></p>
         <p class="loadmsg" id="loadMsg" role="alert" hidden></p>
         <div id="instInfo" class="info" hidden></div>

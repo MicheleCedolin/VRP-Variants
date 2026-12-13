@@ -1,6 +1,6 @@
 // Main thread: instance selection, controls, the solving worker, live results.
 import "./offline.js";
-import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, splitFleetCost, fleetFirstCost, visitLabel } from "./model.js";
+import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirstBlocker, canLimitFleet, limitFleetBlocker, limitFleet, minVehicles, splitFleetCost, fleetFirstCost, visitLabel } from "./model.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
 import { count } from "./count.js";
 import { checkExact, buildModel, writeLP } from "./exact.js";
@@ -41,6 +41,7 @@ function updateButtons() {
   $("stopBtn").disabled = !state.running;
   document.querySelectorAll(".card, #csvUse, #openRoutes, .seg:not(#showSeg) button").forEach((b) => { b.disabled = busy; });
   $("fleetFirst").disabled = busy || !(state.base && canFleetFirst(state.base));
+  $("maxVeh").disabled = busy || !(state.base && canLimitFleet(state.base));
   const eligible = Boolean(state.doc) && checkExact(state.doc).ok;
   $("exactBtn").disabled = !(eligible && !busy);
   $("exactStop").disabled = !state.exact.running;
@@ -57,6 +58,7 @@ function showMessage(text) {
 
 function setDoc(base) {
   state.base = base;
+  $("maxVeh").value = ""; // a limit belongs to the instance it was typed for
   refresh();
 }
 
@@ -71,7 +73,21 @@ function refresh() {
   $("fleetNote").textContent = fleetFirstBlocker(base);
   const fleetFirst = $("fleetFirst").checked && allowFleet;
   $("chartNote").hidden = !fleetFirst;
-  const doc = { ...base, open, fleetFirst, bks: open || fleetFirst ? null : base.bks };
+  const allowLimit = canLimitFleet(base);
+  const k = Math.floor(Number($("maxVeh").value));
+  // a limit at or above what the instance already allows changes nothing, so its best-known value stays
+  const limited = allowLimit && k >= 1 && k < base.vehicleTypes[0][0];
+  const note = $("maxVehNote");
+  note.hidden = false;
+  if (!allowLimit) note.textContent = limitFleetBlocker(base);
+  else if (k >= 1) {
+    const need = minVehicles(base);
+    note.textContent = need && k < need
+      ? `The load alone needs at least ${need} vehicles, so with ${k} no feasible solution exists.`
+      : `At most ${k} vehicles, with no extra cost per vehicle: the search must serve every customer within this fleet.${need ? ` The load alone needs at least ${need}; time windows may need more.` : ""}`;
+  } else note.hidden = true;
+  let doc = { ...base, open, fleetFirst, bks: open || fleetFirst || limited ? null : base.bks };
+  if (allowLimit && k >= 1) doc = limitFleet(doc, k);
   if (fleetFirst) doc.fleetM = fleetFirstCost(doc); // the extra cost per vehicle, computed once
   state.doc = doc;
   state.matrices = buildMatrices(doc);
@@ -87,6 +103,7 @@ function refresh() {
     el("div", {}, doc.bks ? `Best known objective: ${scaled(doc.bks, doc.scale)}`
       : open ? "Best-known values of the closed problem do not apply to open routes."
       : fleetFirst ? "Best-known values do not apply when the number of vehicles is minimised first."
+      : limited ? "Best-known values do not apply when the number of vehicles is limited."
       : "No best-known value is shown for this instance."),
   );
 
@@ -177,7 +194,7 @@ function initInstanceSource() {
       $("boxCsv").hidden = !csv;
     }));
   $("csvUse").addEventListener("click", useCsv);
-  for (const id of ["openRoutes", "fleetFirst"]) $(id).addEventListener("change", () => { if (state.base && !state.running) refresh(); });
+  for (const id of ["openRoutes", "fleetFirst", "maxVeh"]) $(id).addEventListener("change", () => { if (state.base && !state.running) refresh(); });
   $("csvFile").addEventListener("change", async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
@@ -335,7 +352,7 @@ function download() {
   if (!result) return;
   const payload = {
     instance: { id: doc.id, name: doc.name, variant: doc.variant, customers: doc.nc, ...(doc.ns ? { pickupAndDeliveryRequests: doc.ns } : {}), depots: doc.nd, rounding: doc.rounding, scale: doc.scale,
-                openRoutes: !!doc.open, fewerVehiclesFirst: !!doc.fleetFirst },
+                openRoutes: !!doc.open, fewerVehiclesFirst: !!doc.fleetFirst, ...(doc.maxVehicles ? { maximumVehicles: doc.maxVehicles } : {}) },
     fewerVehiclesFirstNote: doc.fleetFirst ? `Fewer vehicles first: every vehicle used was given an extra fixed cost of ${doc.fleetM} (solver units), larger than the cost of serving each customer on its own route, so the number of vehicles is minimised first and the distance second. 'objectiveWithVehicleCost' includes that extra cost; 'objective' does not.` : undefined,
     openRoutesNote: doc.open ? "Open routes: the distance and duration from every customer back to the depot are 0, so a route ends at its last customer." : undefined,
     engine: $("engineNote").dataset.engine || "PyVRP 0.14.1 (iterated local search), WebAssembly",
@@ -350,7 +367,7 @@ function download() {
   };
   count("download-variants");
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
-  const a = el("a", { href: url, download: `${doc.id}${doc.open ? "-open" : ""}${doc.fleetFirst ? "-fleet" : ""}-seed${run.seed}.json` });
+  const a = el("a", { href: url, download: `${doc.id}${doc.open ? "-open" : ""}${doc.fleetFirst ? "-fleet" : ""}${doc.maxVehicles ? `-max${doc.maxVehicles}` : ""}-seed${run.seed}.json` });
   document.body.append(a);
   a.click();
   a.remove();

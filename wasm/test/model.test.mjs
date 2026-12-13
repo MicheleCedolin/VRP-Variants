@@ -113,3 +113,30 @@ assert.equal(m.routeStats(two, { vehicleType: 0, visits: [0, 1, 2, 3] }, flat).l
 assert.ok(m.features(li).includes("pickup and delivery pairs"));
 assert.ok(m.features(li).includes("time windows"));
 console.log("OK   pickup and delivery requests (PDPTW): matrices, labels, engine arrays, fleet cost, route load");
+
+// Hard limit on the number of vehicles
+{
+  const cvrp = JSON.parse(await readFile(path.join(app, "examples/X-n101-k25.json"), "utf8"));
+  const k0 = cvrp.vehicleTypes[0][0];
+  assert.ok(m.canLimitFleet(cvrp));
+  const lim = m.limitFleet(cvrp, 30);
+  assert.equal(lim.vehicleTypes[0][0], Math.min(k0, 30));
+  assert.equal(lim.maxVehicles, 30);
+  assert.equal(m.limitFleet(cvrp, k0 + 5).vehicleTypes[0][0], k0); // never more than the instance allows
+  assert.equal(cvrp.vehicleTypes[0][0], k0); // the loaded instance is not changed
+  // it reaches the engine arrays: the vehicle count is the first number of the vehicle type
+  assert.equal(m.docToArrays(m.limitFleet(cvrp, 30)).vt[0], BigInt(Math.min(k0, 30)));
+  assert.ok(m.features(lim).includes("at most 30 vehicles"));
+  // fewest vehicles for the load alone: total demand over capacity, rounded up
+  const total = cvrp.delivery.reduce((a, q) => a + q[0], 0), cap = cvrp.capacity[0][0];
+  assert.equal(m.minVehicles(cvrp), Math.ceil(total / cap));
+  // the limit and "fewer vehicles first" work together: the extra cost does not change the vehicle count
+  assert.equal(m.docToArrays({ ...lim, fleetFirst: true }).vt[0], BigInt(Math.min(k0, 30)));
+  // not offered with several vehicle types; PDPTW requests have no simple load bound
+  const hf = JSON.parse(await readFile(path.join(app, "examples/X101-FSMFD.json"), "utf8"));
+  assert.ok(!m.canLimitFleet(hf) && m.limitFleetBlocker(hf) !== "");
+  assert.equal(m.minVehicles(li), 0);
+  const tiny = m.csvToDoc("x,y,demand\n0,0,0\n5,0,6\n0,5,6\n3,3,6\n", { capacity: 10, vehicles: 3, rounding: "round", name: "t" });
+  assert.equal(m.minVehicles(tiny), 2); // 18 over 10, rounded up
+  console.log("OK   maximum number of vehicles: engine arrays, never above the instance, combined with fewer vehicles first, lower bound from the load");
+}
