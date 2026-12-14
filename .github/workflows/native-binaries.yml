@@ -1,0 +1,102 @@
+name: native-binaries
+
+# The native C++ driver (the engine of the page without WebAssembly: about 1.6 to 1.9 times faster than the browser, no
+# page needed) as a static Linux x86-64 binary, for batch runs on a workstation or an HPC cluster. Static, so that it runs
+# on older systems whatever their C library; built for the baseline x86-64 instruction set, not for the build machine.
+#
+# Built on every change of the engine files and on every tag "v*"; a tag also attaches the archive to the GitHub release
+# of that tag (the release is created when it does not exist; existing releases and files are never deleted).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "wasm/src/**"
+      - "wasm/test/native_solve.cpp"
+      - "wasm/build.sh"
+      - "wasm/sources.txt"
+      - "scripts/benchmark_sets.py"
+      - "docs/native-driver.md"
+      - ".github/workflows/native-binaries.yml"
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux-static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read PyVRP pin
+        run: cat PYVRP_PIN >> "$GITHUB_ENV"
+
+      - name: Fetch pinned PyVRP source
+        run: |
+          mkdir -p build
+          git clone --depth 1 --branch "$PYVRP_TAG" https://github.com/PyVRP/PyVRP.git pyvrp-src
+          test "$(git -C pyvrp-src rev-parse HEAD)" = "$PYVRP_COMMIT"
+          git clone --depth 1 https://github.com/PyVRP/Instances.git instances-src
+
+      - name: Static native build
+        run: |
+          set -o pipefail
+          PYVRP_SRC="$PWD/pyvrp-src" EXTRA_COMPILE="-static" wasm/build.sh native build/native-static 2>&1 | tee build/native-static.log
+          file build/native-static/native_solve | tee build/native-static-file.txt
+          grep -q "statically linked" build/native-static-file.txt
+          ! ldd build/native-static/native_solve 2>&1 | grep -q "=>"
+
+      - name: The released binary reproduces PyVRP 0.14.1
+        run: |
+          set -o pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet pyvrp==0.14.1 vrplib
+          D=pyvrp-src/tests/data
+          I=instances-src
+          .venv/bin/python -I scripts/parity.py --native build/native-static/native_solve \
+            --instance $D/RC208.vrp $D/PR11A.vrp --round dimacs --seeds 1 2 --iters 1000 2>&1 | tee build/native-static-parity.log
+          .venv/bin/python -I scripts/parity.py --native build/native-static/native_solve \
+            --instance $I/CVRP/X-n101-k25.vrp --round round --seeds 1 2 --iters 1000 2>&1 | tee -a build/native-static-parity.log
+
+      - name: The benchmark runner works with the binary (two instances)
+        run: |
+          set -o pipefail
+          .venv/bin/python -I scripts/benchmark_sets.py run --instances instances-src --native build/native-static/native_solve \
+            --sets CVRP SDVRPTW --limit 1 --seeds 1 --iters-per-customer 5 --out build/bench-smoke.csv 2>&1 | tee build/bench-smoke.log
+          .venv/bin/python -I scripts/benchmark_sets.py summary build/bench-smoke.csv | tee -a build/bench-smoke.log
+
+      - name: Archive
+        run: |
+          set -o pipefail
+          VER="${GITHUB_REF_NAME}"; [ "${GITHUB_REF_TYPE}" = tag ] || VER="${GITHUB_SHA::7}"
+          NAME="vrp-variants-native-linux-x86_64-${VER}"
+          mkdir -p "dist/$NAME/scripts"
+          cp build/native-static/native_solve "dist/$NAME/"
+          cp scripts/export_instance.py scripts/benchmark_sets.py "dist/$NAME/scripts/"
+          cp docs/native-driver.md PYVRP_PIN LICENSE THIRD_PARTY_NOTICES.md "dist/$NAME/"
+          tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
+          ( cd dist && sha256sum "$NAME.tar.gz" | tee "$NAME.tar.gz.sha256" )
+          echo "ARCHIVE=dist/$NAME.tar.gz" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-linux-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            build/native-static-parity.log
+            build/bench-smoke.log
+
+      - name: Attach to the GitHub release (tags only)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          # the release may have been created by hand at the same time as the tag: wait for it, create it if it does not come
+          for i in 1 2 3 4 5 6; do gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && break; sleep 10; done
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+            --notes "Native C++ driver for Linux x86-64 (static binary). See docs/native-driver.md in the archive."
+          gh release upload "$GITHUB_REF_NAME" "$ARCHIVE" "$ARCHIVE.sha256" --clobber

@@ -37,6 +37,20 @@ python3 -I scripts/parity.py --native build/native/native_solve \
 
 `scripts/parity.py` compares, per instance and seed, the per-iteration trace (current, candidate and best penalised cost and feasibility, as in PyVRP's `Statistics`) and the final solution. The exporter (`scripts/export_instance.py`) refuses instances with features the engine does not support yet (optional clients and shipments, release times, groups, reload depots, several routing profiles), so a comparison never silently covers a different problem.
 
+## Parallel runs, native driver, benchmark sets
+
+* **Parallel runs** (box "Parallel runs" of the page): the page starts k runs with the seeds s, s+1, ..., s+k-1 at the same
+  time, each in its own worker with its own WebAssembly engine, and shows the best result. No special server headers are
+  needed (no shared memory), so it works on GitHub Pages. With an iteration limit it is reproducible: the result is the best
+  of the single runs with those seeds, ties to the lower seed (`wasm/test/pool.test.mjs`, `wasm/test/ui-parallel.mjs`; the
+  aggregation is `app/assets/pool.js`). The default is one run. The latency problem is always one run. How much k runs gain
+  is in [docs/benchmarks.md](docs/benchmarks.md).
+* **Native driver**: the same engine as a command-line program, a static Linux x86-64 binary built by the `native-binaries`
+  workflow (artifact on every engine change, attached to the GitHub release on a `v*` tag): [docs/native-driver.md](docs/native-driver.md).
+* **Benchmark sets**: `scripts/benchmark_sets.py` runs the engine on the sets of the PyVRP benchmark instances (1,035
+  instances of eleven problem types) and compares with the best-known solutions evaluated in the engine's own units, in
+  shards for a job-array scheduler; results and caveats: [docs/benchmarks.md](docs/benchmarks.md).
+
 ## Latency problem (sum of arrival times)
 
 ```sh

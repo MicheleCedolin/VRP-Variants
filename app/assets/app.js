@@ -4,6 +4,7 @@ import { csvToDoc, features, buildMatrices, routeStats, canFleetFirst, fleetFirs
 import { LATENCY_ENGINE } from "./latency-run.js";
 import { drawMap, drawChart, fmt } from "./viz.js";
 import { count } from "./count.js";
+import { Aggregator, seedFor, maxParallel } from "./pool.js";
 import { checkExact, buildModel, writeLP } from "./exact.js";
 
 const $ = (id) => document.getElementById(id);
@@ -15,7 +16,7 @@ const el = (tag, props = {}, ...kids) => {
 
 const state = {
   base: null, doc: null, matrices: null, examples: [], engineReady: false, running: false,
-  worker: null, lworker: null, ticker: null, points: [], result: null, run: null,
+  worker: null, workers: [], agg: null, runId: 0, lworker: null, ticker: null, points: [], result: null, run: null,
   exact: { worker: null, running: false, last: null, best: null, final: null, show: "heur", t0: 0 },
 };
 
@@ -40,6 +41,7 @@ function updateButtons() {
   const ready = state.engineReady && state.doc && !busy;
   $("solveBtn").disabled = !ready;
   $("stopBtn").disabled = !state.running;
+  $("parallel").disabled = busy || Boolean(state.doc && hasLatency(state.doc));
   document.querySelectorAll(".card, #csvUse, #openRoutes, .seg:not(#showSeg) button").forEach((b) => { b.disabled = busy; });
   $("openRoutes").disabled = busy || !(state.base && canOpen(state.base));
   $("fleetFirst").disabled = busy || !(state.base && canFleetFirst(state.base));
@@ -143,6 +145,7 @@ function setLatencyUI(on) {
   $("fCostLabel").textContent = on ? "Total latency" : "Objective";
   $("fDistLabel").textContent = on ? "Total route length" : "Distance";
   $("latencyNote").hidden = !on;
+  $("parallelNote").hidden = on; // the latency engine is one run in its own worker; the input is disabled in updateButtons
 }
 
 function resetResults() {
@@ -230,35 +233,51 @@ function initInstanceSource() {
 }
 
 // ---------- engine worker ----------
-function startWorker() {
+// Worker 0 is started with the page (the page is ready when its engine is). Parallel runs (several seeds at once, the best
+// result wins; see pool.js) need more workers, each with its own engine: they are started on the first run that asks for
+// them and kept for the next ones.
+function startWorker(i = 0) {
   const w = new Worker("assets/worker.js", { type: "module" });
-  w.onmessage = (ev) => onWorker(ev.data);
+  w.onmessage = (ev) => onWorker(i, ev.data);
   w.onerror = (ev) => {
     state.running = false;
-    state.engineReady = false;
-    setStatus("The engine could not be started. Your browser may not support WebAssembly in workers.", true);
+    if (i === 0) state.engineReady = false;
+    setStatus(i === 0 ? "The engine could not be started. Your browser may not support WebAssembly in workers."
+      : "A worker for the parallel runs could not be started. Set “Parallel runs” to 1.", true);
     setState("error");
+    stopWorkers();
     updateButtons();
     ev.preventDefault();
   };
-  state.worker = w;
+  state.workers[i] = w;
+  if (i === 0) state.worker = w;
+  return w;
 }
 
-function onWorker(msg) {
+const stopWorkers = () => state.workers.slice(0, state.run ? state.run.parallel : 1).forEach((w) => w.postMessage({ type: "stop" }));
+
+function onWorker(i, msg) {
   if (msg.type === "ready") {
+    if (i !== 0) return;
     state.engineReady = true;
     $("engineNote").dataset.engine = msg.engine;
     if (state.doc) setStatus("Ready.");
     updateButtons();
-  } else if (msg.type === "progress") {
-    onProgress(msg);
-  } else if (msg.type === "done") {
-    onProgress(msg, true);
-    finish(msg);
-  } else if (msg.type === "error") {
+    return;
+  }
+  if (!state.running || !state.agg || msg.id !== state.runId) return; // a late message of an earlier run
+  const out = state.agg.update(i, msg);
+  if (!out) return;
+  if (out.type === "progress") {
+    onProgress(out);
+  } else if (out.type === "done") {
+    onProgress(out, true);
+    finish(out);
+  } else if (out.type === "error") {
     state.running = false;
-    setStatus(msg.message, true);
-    announce(msg.message);
+    stopWorkers();
+    setStatus(out.message, true);
+    announce(out.message);
     setState("error");
     updateButtons();
   }
@@ -278,7 +297,7 @@ function onProgress(msg, final = false) {
   if (state.result && (msg.result || final)) renderRoutes(state.result);
   drawChartNow(msg.elapsed);
   if (!final) {
-    setStatus(`Solving… ${sec(msg.elapsed)} · ${fmt(msg.iteration)} iterations · ` +
+    setStatus(`Solving… ${sec(msg.elapsed)} · ${fmt(msg.iteration)} iterations${msg.runs > 1 ? ` (${msg.runs} parallel runs together)` : ""} · ` +
       (msg.cost === null ? "no feasible solution yet" : `best ${scaled(shown(msg.cost, doc), doc.scale)}`));
   }
 }
@@ -336,12 +355,13 @@ function finish(msg) {
   const res = msg.result;
   state.result = res.feasible ? res : state.result;
   const text = res.feasible
-    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations. ${hasLatency(doc) ? "Total latency" : "Best objective"} ${scaled(shown(msg.cost, doc), doc.scale)} with ${res.routes.length} routes${hasPrizes(doc) ? `, ${fmt(doc.nc - uncollected(doc, res.routes).count)} of ${fmt(doc.nc)} customers visited` : hasGroups(doc) ? `, ${fmt(groupsServed(doc, res.routes).visited)} of ${fmt(doc.nc)} customers visited (one per group)` : ""}.`
+    ? `${msg.stopped ? "Stopped" : "Done"} after ${sec(msg.elapsed)}, ${fmt(msg.iteration)} iterations${msg.runs > 1 ? ` in ${msg.runs} parallel runs, best from the run with seed ${seedFor(state.run.seed, msg.best)}` : ""}. ${hasLatency(doc) ? "Total latency" : "Best objective"} ${scaled(shown(msg.cost, doc), doc.scale)} with ${res.routes.length} routes${hasPrizes(doc) ? `, ${fmt(doc.nc - uncollected(doc, res.routes).count)} of ${fmt(doc.nc)} customers visited` : hasGroups(doc) ? `, ${fmt(groupsServed(doc, res.routes).visited)} of ${fmt(doc.nc)} customers visited (one per group)` : ""}.`
     : `No feasible solution after ${sec(msg.elapsed)}. Try a longer time limit${doc.id === "custom" ? ", more vehicles or a larger capacity" : ""}.`;
   setStatus(text, !res.feasible);
   announce(text);
   $("dlBtn").disabled = !state.result;
-  state.run.final = { cost: msg.cost, iterations: msg.iteration, elapsed: msg.elapsed, stopped: !!msg.stopped };
+  state.run.final = { cost: msg.cost, iterations: msg.iteration, elapsed: msg.elapsed, stopped: !!msg.stopped,
+                      bestSeed: msg.runs > 1 ? seedFor(state.run.seed, msg.best) : state.run.seed };
   setState(res.feasible ? "done" : "infeasible");
   if (res.feasible) count("solved-variants");
   if (state.exact.final) {
@@ -377,12 +397,15 @@ function solve() {
   const seed = readNumber("seed", { min: 0, max: 2 ** 31 - 1, dflt: 1 });
   const timeLimit = readNumber("timeLimit", { min: 1, max: 600, dflt: 10 });
   const maxIterations = readNumber("maxIter", { min: 1, max: 1e12, dflt: null });
+  const latency = hasLatency(state.doc);
+  const parallel = latency ? 1 : readNumber("parallel", { min: 1, max: maxParallel(navigator.hardwareConcurrency), dflt: 1 });
   $("seed").value = seed;
   $("timeLimit").value = timeLimit;
+  if (!latency) $("parallel").value = parallel;
 
   state.points = [];
   state.result = null;
-  state.run = { seed, timeLimit, maxIterations, latency: hasLatency(state.doc) };
+  state.run = { seed, timeLimit, maxIterations, latency, parallel };
   resetResults();
   setShowUI("heur");
   drawMap($("map"), state.doc, [], state.doc.open);
@@ -394,7 +417,13 @@ function solve() {
   setState("running");
   count("solve-variants");
   if (state.run.latency) { startLatency(seed, timeLimit, maxIterations); return; }
-  state.worker.postMessage({ type: "solve", doc: state.doc, seed, timeLimit, maxIterations });
+  // parallel runs: run i has seed + i; the aggregator (pool.js) turns the messages of all runs into one stream
+  state.runId += 1;
+  state.agg = new Aggregator(parallel);
+  for (let i = 0; i < parallel; i++) {
+    const w = state.workers[i] || startWorker(i);
+    w.postMessage({ type: "solve", id: state.runId, doc: state.doc, seed: seedFor(seed, i), timeLimit, maxIterations });
+  }
 }
 
 // ---------- latency engine (GRASP + RVND of the LLRP repository) ----------
@@ -450,6 +479,8 @@ function download() {
     openRoutesNote: doc.open && !hasLatency(doc) ? "Open routes: the distance and duration from every customer back to the depot are 0, so a route ends at its last customer." : undefined,
     engine: hasLatency(doc) ? LATENCY_ENGINE : $("engineNote").dataset.engine || "PyVRP 0.14.1 (iterated local search), WebAssembly",
     seed: run.seed, timeLimitSeconds: run.timeLimit, maxIterations: run.maxIterations,
+    ...(run.parallel > 1 ? { parallelRuns: run.parallel, bestRunSeed: run.final ? run.final.bestSeed : undefined,
+                             parallelNote: `${run.parallel} runs with seeds ${run.seed}..${seedFor(run.seed, run.parallel - 1)} at the same time, one worker each; the result is the best of them. 'iterations' is the total over all runs, 'maxIterations' applies to each run.` } : {}),
     iterations: run.final ? run.final.iterations : result.iterations,
     elapsedSeconds: run.final ? +run.final.elapsed.toFixed(3) : null,
     objective: shown(result.cost, doc), objectiveInUnits: result.cost !== null ? shown(result.cost, doc) / doc.scale : null,
@@ -469,7 +500,7 @@ function download() {
   };
   count("download-variants");
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
-  const a = el("a", { href: url, download: `${doc.id}${doc.open && !hasLatency(doc) ? "-open" : ""}${doc.fleetFirst ? "-fleet" : ""}${doc.maxVehicles ? `-max${doc.maxVehicles}` : ""}-seed${run.seed}.json` });
+  const a = el("a", { href: url, download: `${doc.id}${doc.open && !hasLatency(doc) ? "-open" : ""}${doc.fleetFirst ? "-fleet" : ""}${doc.maxVehicles ? `-max${doc.maxVehicles}` : ""}-seed${run.seed}${run.parallel > 1 ? `-par${run.parallel}` : ""}.json` });
   document.body.append(a);
   a.click();
   a.remove();
@@ -642,13 +673,18 @@ $("solveBtn").addEventListener("click", solve);
 $("stopBtn").addEventListener("click", () => {
   if (!state.running) return;
   if (state.run && state.run.latency) endLatency("Stopped. The latency engine returns its result only when a run ends, so this run's result is dropped. Use a shorter time limit or an iteration limit to get a result sooner.");
-  else state.worker.postMessage({ type: "stop" });
+  else stopWorkers();
 });
 $("dlBtn").addEventListener("click", download);
 $("exactBtn").addEventListener("click", runExact);
 $("exactStop").addEventListener("click", () => { if (state.exact.running) endExact("", false, true); });
 $("lpBtn").addEventListener("click", downloadLP);
 document.querySelectorAll("#showSeg button").forEach((b) => b.addEventListener("click", () => showMapOf(b.dataset.show)));
+{ // the largest useful number of parallel runs is one per processor core
+  const top = maxParallel(navigator.hardwareConcurrency);
+  $("parallel").max = top;
+  $("parallelNote").textContent = `Runs the search from several seeds at the same time, one worker with its own engine each, and shows the best result (seeds 1, 2, … for seed 1). Your browser reports ${navigator.hardwareConcurrency || "an unknown number of"} processor threads; ${top === 1 ? "only one run is offered" : `up to ${top} runs are offered`}.`;
+}
 updateButtons();
 startWorker();
 initExamples();

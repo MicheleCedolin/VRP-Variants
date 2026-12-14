@@ -74,6 +74,8 @@
           <label class="fld">Seed <input type="number" id="seed" min="0" step="1" value="1"></label>
         </div>
         <label class="fld">Stop after iterations (optional) <input type="number" id="maxIter" min="1" step="1" placeholder="no limit"></label>
+        <label class="fld">Parallel runs <input type="number" id="parallel" min="1" max="8" step="1" value="1"></label>
+        <p class="note" id="parallelNote"></p>
         <div class="row">
           <button type="button" id="solveBtn" class="primary" disabled>Solve</button>
           <button type="button" id="stopBtn" class="secondary" disabled>Stop</button>
@@ -81,7 +83,7 @@
         <p class="status" id="status" aria-live="off">Loading the engine…</p>
         <p class="sr" id="announce" role="status" aria-live="polite"></p>
         <p class="note" id="latencyNote" hidden>The latency problem is solved by a different engine, the GRASP + RVND search of the <a href="https://github.com/MicheleCedolin/Latency-Location-Routing-Problem">LLRP repository</a> (C++, WebAssembly), not by PyVRP. It shows its result when a run ends; <b>Stop</b> drops the run.</p>
-        <p class="small">Same seed and iteration limit give the same routes. A time limit makes the result depend on the speed of your device.</p>
+        <p class="small">Same seed, iteration limit and number of parallel runs give the same routes. A time limit makes the result depend on the speed of your device.</p>
       </section>
     </div>
 

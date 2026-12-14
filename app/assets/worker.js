@@ -1,8 +1,10 @@
 // Module worker: owns the WebAssembly engine and runs one solve at a time in ~100 ms slices, so that
 // "stop" messages are handled between slices and the page gets live progress.
 //
-// main -> worker:  {type:"solve", doc, seed, timeLimit, maxIterations}   {type:"stop"}
-// worker -> main:  {type:"ready"} {type:"progress", ...} {type:"done", ...} {type:"error", message}
+// main -> worker:  {type:"solve", id, doc, seed, timeLimit, maxIterations}   {type:"stop"}
+// worker -> main:  {type:"ready"} {type:"progress", id, ...} {type:"done", id, ...} {type:"error", id, message}
+// "id" is the number of the run, given by the page and sent back with every message of that run, so that a late message
+// of an earlier run (for example one that was stopped) cannot be taken for a message of the next one.
 import { loadEngine, Session, ENGINE_VERSION } from "./engine.js";
 
 const SLICE_SECONDS = 0.1;
@@ -17,7 +19,7 @@ const ready = loadEngine().then(
 
 const yieldToEvents = () => new Promise((r) => setTimeout(r, 0));
 
-async function solve({ doc, seed, timeLimit, maxIterations }) {
+async function solve({ id, doc, seed, timeLimit, maxIterations }) {
   let session = null;
   try {
     session = new Session(M, doc, seed);
@@ -26,7 +28,7 @@ async function solve({ doc, seed, timeLimit, maxIterations }) {
     const elapsed = () => (performance.now() - t0) / 1000;
 
     const post = (type, withRoutes) => {
-      const msg = { type, iteration: session.iterations, elapsed: elapsed(), cost: session.bestCost };
+      const msg = { type, id, iteration: session.iterations, elapsed: elapsed(), cost: session.bestCost };
       if (withRoutes) Object.assign(msg, { result: session.snapshot() });
       postMessage(msg);
     };
@@ -49,10 +51,10 @@ async function solve({ doc, seed, timeLimit, maxIterations }) {
     }
 
     const result = session.snapshot();
-    postMessage({ type: "done", iteration: session.iterations, elapsed: elapsed(), cost: session.bestCost, result,
+    postMessage({ type: "done", id, iteration: session.iterations, elapsed: elapsed(), cost: session.bestCost, result,
                   stopped: stopRequested });
   } catch (e) {
-    postMessage({ type: "error", message: String(e && e.message || e) });
+    postMessage({ type: "error", id, message: String(e && e.message || e) });
   } finally {
     if (session) session.free();
     busy = false;
@@ -64,7 +66,7 @@ onmessage = async (ev) => {
   if (msg.type === "stop") {
     stopRequested = true;
   } else if (msg.type === "solve") {
-    if (busy) return;
+    if (busy) { postMessage({ type: "error", id: msg.id, message: "The previous run is still stopping. Try again in a moment." }); return; }
     busy = true;
     stopRequested = false;
     await ready;

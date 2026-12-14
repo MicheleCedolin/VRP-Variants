@@ -274,6 +274,12 @@ jobs:
           set -o pipefail
           CHROME_PATH="$(command -v google-chrome)" node wasm/test/ui-exact.mjs app build/ui 2>&1 | tee build/ui-exact-test.log
 
+      - name: Parallel runs (aggregator in Node, page in headless Chrome)
+        run: |
+          set -o pipefail
+          node wasm/test/pool.test.mjs 2>&1 | tee build/pool-test.log
+          CHROME_PATH="$(command -v google-chrome)" node wasm/test/ui-parallel.mjs app build/ui 2>&1 | tee -a build/pool-test.log
+
       - name: Assemble site
         if: github.ref == 'refs/heads/main'
         run: |
@@ -353,6 +359,11 @@ jobs:
             tail -n 20 build/ui-exact-test.log 2>/dev/null || echo "(missing)"
             echo '```'
             echo
+            echo "## parallel runs"
+            echo '```'
+            tail -n 30 build/pool-test.log 2>/dev/null || echo "(missing)"
+            echo '```'
+            echo
             echo "## speed: native vs WASM (same seed and iterations; median of 3 runs, first run in brackets)"
             cat build/bench.md 2>/dev/null || echo "(missing)"
             for f in native.log wasm.log smoke-test.log parity-native.log parity-wasm.log bench-node.log bench-chrome.log; do
@@ -384,7 +395,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/build/report.md" reports/latest.md
           # latest engine build and UI screenshots, for looking at the app locally
           cp "$GITHUB_WORKSPACE"/build/wasm/vrp_engine.mjs "$GITHUB_WORKSPACE"/build/wasm/vrp_engine.wasm "$GITHUB_WORKSPACE"/build/latency-wasm/latency_engine.mjs "$GITHUB_WORKSPACE"/build/latency-wasm/latency_engine.wasm artifacts/ 2>/dev/null || true
-          cp "$GITHUB_WORKSPACE"/build/ui/*.png "$GITHUB_WORKSPACE"/build/ui/ui-report.json "$GITHUB_WORKSPACE"/build/ui/ui-exact-report.json reports/ui/ 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE"/build/ui/*.png "$GITHUB_WORKSPACE"/build/ui/ui-report.json "$GITHUB_WORKSPACE"/build/ui/ui-exact-report.json "$GITHUB_WORKSPACE"/build/ui/ui-parallel-report.json reports/ui/ 2>/dev/null || true
           git add reports artifacts
           git commit -q -m "wasm-build report #${{ github.run_number }}"
           for i in 1 2 3; do
