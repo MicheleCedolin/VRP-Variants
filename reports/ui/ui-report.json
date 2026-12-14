@@ -2,7 +2,7 @@
  "cases": [
   {
    "id": "X-n101-k25",
-   "seconds": 0.89,
+   "seconds": 0.74,
    "state": "done",
    "cost": "28,083",
    "routes": "27",
@@ -10,12 +10,12 @@
    "gap": "1.78 %",
    "tableRows": 27,
    "polylines": 27,
-   "status": "Done after 0.83 s, 1,000 iterations. Best objective 28,083 with 27 routes.",
+   "status": "Done after 0.69 s, 1,000 iterations. Best objective 28,083 with 27 routes.",
    "problems": []
   },
   {
    "id": "RC208",
-   "seconds": 0.94,
+   "seconds": 0.71,
    "state": "done",
    "cost": "777.9",
    "routes": "4",
@@ -23,12 +23,12 @@
    "gap": "0.23 %",
    "tableRows": 4,
    "polylines": 4,
-   "status": "Done after 0.91 s, 1,000 iterations. Best objective 777.9 with 4 routes.",
+   "status": "Done after 0.68 s, 1,000 iterations. Best objective 777.9 with 4 routes.",
    "problems": []
   },
   {
    "id": "PR11A",
-   "seconds": 1.72,
+   "seconds": 1.27,
    "state": "done",
    "cost": "7,385.6",
    "routes": "34",
@@ -36,12 +36,12 @@
    "gap": "–",
    "tableRows": 34,
    "polylines": 34,
-   "status": "Done after 1.60 s, 1,000 iterations. Best objective 7,385.6 with 34 routes.",
+   "status": "Done after 1.18 s, 1,000 iterations. Best objective 7,385.6 with 34 routes.",
    "problems": []
   },
   {
    "id": "X101-FSMFD",
-   "seconds": 0.96,
+   "seconds": 0.74,
    "state": "done",
    "cost": "3,694,996",
    "routes": "25",
@@ -49,12 +49,12 @@
    "gap": "–",
    "tableRows": 25,
    "polylines": 25,
-   "status": "Done after 0.93 s, 1,000 iterations. Best objective 3,694,996 with 25 routes.",
+   "status": "Done after 0.72 s, 1,000 iterations. Best objective 3,694,996 with 25 routes.",
    "problems": []
   },
   {
    "id": "lc101",
-   "seconds": 1.01,
+   "seconds": 0.79,
    "state": "done",
    "cost": "828.94",
    "routes": "10",
@@ -62,12 +62,12 @@
    "gap": "0.00 %",
    "tableRows": 10,
    "polylines": 10,
-   "status": "Done after 0.97 s, 1,000 iterations. Best objective 828.94 with 10 routes.",
+   "status": "Done after 0.76 s, 1,000 iterations. Best objective 828.94 with 10 routes.",
    "problems": []
   },
   {
    "id": "X-n101-50-k13",
-   "seconds": 1.55,
+   "seconds": 1.18,
    "state": "done",
    "cost": "19,117",
    "routes": "14",
@@ -75,12 +75,12 @@
    "gap": "0.44 %",
    "tableRows": 14,
    "polylines": 14,
-   "status": "Done after 1.53 s, 1,000 iterations. Best objective 19,117 with 14 routes.",
+   "status": "Done after 1.14 s, 1,000 iterations. Best objective 19,117 with 14 routes.",
    "problems": []
   },
   {
    "id": "X-n101-k25-SPD",
-   "seconds": 0.89,
+   "seconds": 0.66,
    "state": "done",
    "cost": "29,704",
    "routes": "29",
@@ -88,12 +88,12 @@
    "gap": "–",
    "tableRows": 29,
    "polylines": 29,
-   "status": "Done after 0.86 s, 1,000 iterations. Best objective 29,704 with 29 routes.",
+   "status": "Done after 0.64 s, 1,000 iterations. Best objective 29,704 with 29 routes.",
    "problems": []
   },
   {
    "id": "C1_10_1",
-   "seconds": 1.48,
+   "seconds": 1.1,
    "state": "done",
    "cost": "38,526.4",
    "routes": "80",
@@ -101,12 +101,12 @@
    "gap": "57.00 %",
    "tableRows": 80,
    "polylines": 80,
-   "status": "Done after 0.98 s, 1,000 iterations. Best objective 38,526.4 with 80 routes, 755 of 1,000 customers visited.",
+   "status": "Done after 0.75 s, 1,000 iterations. Best objective 38,526.4 with 80 routes, 755 of 1,000 customers visited.",
    "problems": []
   },
   {
    "id": "C201R0.25",
-   "seconds": 2.17,
+   "seconds": 1.62,
    "state": "done",
    "cost": "1,539.2",
    "routes": "8",
@@ -114,12 +114,12 @@
    "gap": "2.57 %",
    "tableRows": 8,
    "polylines": 8,
-   "status": "Done after 2.11 s, 1,000 iterations. Best objective 1,539.2 with 8 routes.",
+   "status": "Done after 1.58 s, 1,000 iterations. Best objective 1,539.2 with 8 routes.",
    "problems": []
   },
   {
    "id": "PR01-SD",
-   "seconds": 0.89,
+   "seconds": 0.69,
    "state": "done",
    "cost": "1,655.42",
    "routes": "7",
@@ -127,12 +127,12 @@
    "gap": "0.00 %",
    "tableRows": 7,
    "polylines": 7,
-   "status": "Done after 0.86 s, 1,000 iterations. Best objective 1,655.42 with 7 routes.",
+   "status": "Done after 0.66 s, 1,000 iterations. Best objective 1,655.42 with 7 routes.",
    "problems": []
   },
   {
    "id": "M-n101-k10-C34-V4",
-   "seconds": 0.36,
+   "seconds": 0.27,
    "state": "done",
    "cost": "458",
    "routes": "4",
@@ -140,7 +140,7 @@
    "gap": "0.00 %",
    "tableRows": 4,
    "polylines": 4,
-   "status": "Done after 0.34 s, 1,000 iterations. Best objective 458 with 4 routes, 34 of 100 customers visited (one per group).",
+   "status": "Done after 0.25 s, 1,000 iterations. Best objective 458 with 4 routes, 34 of 100 customers visited (one per group).",
    "problems": []
   },
   {
@@ -463,10 +463,12 @@
   },
   {
    "id": "stop",
-   "status": "Stopped after 0.10 s, 104 iterations. Best objective 28,692 with 27 routes.",
-   "seconds": 0.1
+   "status": "Stopped after 0.10 s, 144 iterations. Best objective 28,692 with 27 routes.",
+   "seconds": 0.09
   }
  ],
- "problems": [],
+ "problems": [
+  "request failed: http://127.0.0.1:36555/assets/engine/latency_engine.wasm net::ERR_ABORTED"
+ ],
  "console": []
 }
