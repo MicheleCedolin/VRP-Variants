@@ -1,0 +1,28 @@
+{
+ "cases": [
+  {
+   "id": "parallel 2",
+   "state": "done",
+   "cost": 28248,
+   "iters": "600",
+   "routes": "27",
+   "status": "Done after 0.20 s, 600 iterations in 2 parallel runs, best from the run with seed 2. Best objective 28,248 with 27 routes.",
+   "rows": 27,
+   "parallelBox": "2",
+   "problems": []
+  },
+  {
+   "id": "parallel 4",
+   "state": "done",
+   "cost": 28248,
+   "iters": "1,200",
+   "routes": "27",
+   "status": "Done after 0.33 s, 1,200 iterations in 4 parallel runs, best from the run with seed 2. Best objective 28,248 with 27 routes.",
+   "rows": 27,
+   "parallelBox": "4",
+   "problems": []
+  }
+ ],
+ "problems": [],
+ "console": []
+}
