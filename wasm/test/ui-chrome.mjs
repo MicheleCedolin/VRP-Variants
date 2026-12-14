@@ -38,14 +38,20 @@ const browser = await puppeteer.launch({
   args: ["--no-sandbox", "--disable-gpu"],
 });
 
-const report = { cases: [], problems: [], console: [] };
+const report = { cases: [], problems: [], console: [], abortedOnPurpose: [] };
 // numbers as the page shows them: whole numbers, or one decimal for scale 10, two for scale 1000
 const wantFmt = (v, scale) => {
   const d = scale >= 1000 ? 2 : 1;
   return scale > 1 ? (v / scale).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : v.toLocaleString("en-US");
 };
 const fail = (msg) => { report.problems.push(msg); console.log("FAIL", msg); };
-const ok = (msg) => console.log("OK  ", msg);
+let lastStep = "start";
+const ok = (msg) => { lastStep = msg.slice(0, 70); console.log("OK  ", msg); };
+// A request that the browser cancels because the test itself leaves the page or ends a worker is not a failed load. The
+// window is opened by leaving() right before such an action; a cancelled request outside it is still a failure, and
+// every one inside it is listed in the report.
+let leaveUntil = 0, lastLeave = 0;
+const leaving = (ms = 3000) => { lastLeave = Date.now(); leaveUntil = lastLeave + ms; };
 
 try {
   const page = await browser.newPage();
@@ -53,8 +59,15 @@ try {
   page.on("console", (m) => { report.console.push(`${m.type()}: ${m.text()}`); if (m.type() === "error") fail("console error: " + m.text()); });
   page.on("pageerror", (e) => fail("page error: " + e.message));
   page.on("request", (r) => { if (!r.url().startsWith(base) && !r.url().startsWith("data:") && !r.url().startsWith("blob:")) fail("request to another host: " + r.url()); });
-  page.on("requestfailed", (r) => fail("request failed: " + r.url() + " " + r.failure()?.errorText));
+  page.on("requestfailed", (r) => {
+    const err = r.failure()?.errorText ?? "";
+    const info = `${r.url()} ${err} (${r.resourceType()}; ${lastLeave ? Date.now() - lastLeave : "no"} ms after the test last left a page or stopped a run; last step: "${lastStep}")`;
+    if (err === "net::ERR_ABORTED" && Date.now() < leaveUntil) { report.abortedOnPurpose.push(info); console.log("NOTE cancelled on purpose:", info); return; }
+    fail("request failed: " + info);
+  });
   page.on("response", (r) => { if (r.status() >= 400) fail(`HTTP ${r.status()} ${r.url()}`); });
+
+  leaving();
 
   await page.goto(base + "index.html");
   await page.waitForFunction("document.body.dataset.state === 'idle' && !document.getElementById('solveBtn').disabled",
@@ -297,6 +310,7 @@ try {
       await page.click("#solveBtn");
       await page.waitForFunction("/Solving/.test(document.getElementById('status').textContent)", { timeout: 20000 });
       const ts = Date.now();
+      leaving();
       await page.click("#stopBtn");
       await page.waitForFunction("document.body.dataset.state === 'idle'", { timeout: 5000 });
       if (!/^Stopped/.test(await text("#status"))) problems.push(`stop status: ${await text("#status")}`);
@@ -541,6 +555,7 @@ try {
   await page.click("#solveBtn");
   await page.waitForFunction("document.getElementById('fIter').textContent !== '–' && document.getElementById('fRoutes').textContent !== '–'", { timeout: 30000 });
   const t1 = Date.now();
+  leaving();
   await page.click("#stopBtn");
   await finish(20000);
   const stopSecs = (Date.now() - t1) / 1000;
@@ -553,12 +568,14 @@ try {
   if (dl) fail("download button disabled after a solve");
 
   // ---- 4. privacy page
+  leaving();
   const resp = await page.goto(base + "privacy.html");
   const priv = await page.evaluate(() => document.body.innerText);
   if (resp.status() !== 200 || !/GoatCounter/.test(priv) || !/no cookies/i.test(priv)) fail("privacy page missing or incomplete");
   else ok("privacy page served and mentions GoatCounter");
 
   // ---- 5. Learn page: served, linked from the Solver, every in-page link has a target (the request listener above fails on any other host)
+  leaving();
   await page.goto(base + "index.html");
   await page.click('nav a[href="learn.html"]');
   await page.waitForSelector("main.learn h1");
@@ -581,6 +598,7 @@ try {
   const wantFiles = swSource ? JSON.parse(/const FILES = (\[[\s\S]*?\]);/.exec(swSource)[1]).length : 0;
   if (!wantFiles) fail("sw.js missing: run scripts/make_sw.py on the site directory first");
   else {
+    leaving();
     await page.goto(base + "index.html");
     // engine loaded before the network goes off (a reload would abort a download in flight)
     await page.waitForFunction("document.body.dataset.state === 'idle' && !document.getElementById('solveBtn').disabled", { timeout: 60000 });
@@ -605,6 +623,7 @@ try {
     if (cached !== wantFiles) fail(`service worker cache holds ${cached} of ${wantFiles} files`);
     else {
       await page.setOfflineMode(true);
+      leaving();
       await page.reload();
       await page.waitForFunction("document.body.dataset.state === 'idle' && !document.getElementById('solveBtn').disabled", { timeout: 60000 });
       await setVal("#seed", 1);
@@ -625,6 +644,7 @@ try {
       await page.click("#exactBtn");
       await page.waitForFunction("/^(Optimal|Time limit|No solution|Stopped|Error)/.test(document.getElementById('xStatus').textContent)", { timeout: 60000 });
       off.exact = { status: await text("#xStatus"), cost: await text("#xCost") };
+      leaving();
       await page.goto(base + "learn.html");
       const learnOffline = await page.$eval("main.learn h1", (e) => e.textContent).catch(() => "");
       await page.setOfflineMode(false);
