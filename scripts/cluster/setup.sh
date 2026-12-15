@@ -8,14 +8,14 @@
 #
 #   bash scripts/cluster/setup.sh        # on the login node, from a copy of this repository; about 15 to 30 minutes
 #
-# Variables (all optional): CONDA_BASE (default ~/miniforge3), ENV (vrpx), WORK (sources and builds, default
+# Variables (all optional): CONDA_BASE (default ~/miniforge3), CONDA_ENV (vrpx), WORK (sources and builds, default
 # <repository>/work), JOBS (compile jobs, default 6: the login node is shared), INSTANCES_COMMIT (the commit of
 # github.com/PyVRP/Instances that the numbers refer to).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 CONDA_BASE="${CONDA_BASE:-$HOME/miniforge3}"
-ENV="${ENV:-vrpx}"
+CONDA_ENV="${CONDA_ENV:-vrpx}"
 JOBS="${JOBS:-6}"
 WORK="${WORK:-$REPO/work}"
 INSTANCES_COMMIT="${INSTANCES_COMMIT:-7474b068a8effa7f39448b241314b615c9271525}"
@@ -23,13 +23,13 @@ INSTANCES_COMMIT="${INSTANCES_COMMIT:-7474b068a8effa7f39448b241314b615c9271525}"
 . "$REPO/PYVRP_PIN"   # PYVRP_TAG, PYVRP_COMMIT
 say() { printf '\n== %s\n' "$*"; }
 
-say "1. conda environment $ENV"
+say "1. conda environment $CONDA_ENV"
 if [ -f "$CONDA_BASE/etc/profile.d/conda.sh" ]; then
   set +u; . "$CONDA_BASE/etc/profile.d/conda.sh"; set -u
-  if [ ! -d "$CONDA_BASE/envs/$ENV" ]; then
-    conda create -y -n "$ENV" -c conda-forge --override-channels python=3.12 pip numpy git "gxx_linux-64=13"
+  if [ ! -d "$CONDA_BASE/envs/$CONDA_ENV" ]; then
+    conda create -y -n "$CONDA_ENV" -c conda-forge --override-channels python=3.12 pip numpy matplotlib tqdm git "gxx_linux-64=13"
   fi
-  set +u; conda activate "$ENV"; set -u
+  set +u; conda activate "$CONDA_ENV"; set -u
 else
   echo "no conda at $CONDA_BASE: using the python3 and g++ on the PATH (they must be new enough: Python >= 3.11, g++ >= 11)"
 fi
@@ -40,9 +40,13 @@ export CXX
 
 say "2. PyVRP $PYVRP_TAG and vrplib (PyVRP is built from source: there is no wheel for this C library)"
 PYVRP_VER="${PYVRP_TAG#v}"
+# The compiler package of conda sets CXXFLAGS (with its own -std=...) in the environment, which would override the C++20 that PyVRP
+# asks for: the build gets none of them. The C++ library goes into the extension, so that it needs nothing from the environment.
+pip_build() { env -u CXXFLAGS -u CFLAGS -u CPPFLAGS -u DEBUG_CXXFLAGS -u DEBUG_CFLAGS LDFLAGS="${LDFLAGS:-} -static-libstdc++ -static-libgcc" \
+  python3 -m pip install --no-input --config-settings="compile-args=-j$JOBS" "$@"; }
 if python3 -c "import importlib.metadata as m, sys; sys.exit(m.version('pyvrp') != '$PYVRP_VER')" 2>/dev/null; then
   echo "pyvrp $PYVRP_VER is already installed"
-elif python3 -m pip install --no-input --no-binary pyvrp --config-settings="compile-args=-j$JOBS" "pyvrp==$PYVRP_VER"; then
+elif pip_build "pyvrp==$PYVRP_VER" --no-binary pyvrp; then
   :
 else
   # Meson downloads spdlog and pybind11 while it builds, from addresses a firewall may close (codeload.github.com, wrapdb.mesonbuild.com):
@@ -53,7 +57,7 @@ else
   rm -rf "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER"
   tar -xzf "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER.tar.gz" -C "$WORK/pyvrp-sdist"
   python3 -I "$HERE/prefetch_subprojects.py" "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER"
-  python3 -m pip install --no-input --config-settings="compile-args=-j$JOBS" "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER"
+  pip_build "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER"
 fi
 python3 -m pip install --no-input vrplib
 

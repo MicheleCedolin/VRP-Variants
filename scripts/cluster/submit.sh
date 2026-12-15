@@ -17,7 +17,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 WORK="${WORK:-$REPO/work}"
 CONDA_BASE="${CONDA_BASE:-$HOME/miniforge3}"
-ENV="${ENV:-vrpx}"
+CONDA_ENV="${CONDA_ENV:-vrpx}"
 MODE="${1:?usage: submit.sh smoke|full|status|collect}"
 
 case "$MODE" in
@@ -40,7 +40,7 @@ case "$MODE" in
     cat > "$RUN/config.sh" <<CFG
 REPO="$REPO"
 CONDA_BASE="$CONDA_BASE"
-ENV="$ENV"
+CONDA_ENV="$CONDA_ENV"
 SHARDS=$SHARDS
 SETS="$SETS"
 SEEDS="$SEEDS"
@@ -52,7 +52,7 @@ CFG
     if ! qsub -help 2>&1 | grep -q -e '-tc'; then
       TC=(); echo "WARNING: this qsub has no -tc (tasks at once): all $SHARDS tasks may run at the same time"
     fi
-    qsub -t "1-$SHARDS" "${TC[@]}" -N "vrp-$TAG" -o "$RUN/logs" -v "TAG=$TAG,WORK=$WORK" "$HERE/sweep.sh"
+    qsub -t "1-$SHARDS" ${TC[@]+"${TC[@]}"} -N "vrp-$TAG" -o "$RUN/logs" -v "TAG=$TAG,WORK=$WORK" "$HERE/sweep.sh"
     echo "watch: qstat -u \$USER      progress: bash scripts/cluster/submit.sh status $TAG"
     ;;
   status)
@@ -72,7 +72,7 @@ CFG
     done
     echo "$OUT: $(($(wc -l < "$OUT") - 1)) runs"
     # shellcheck disable=SC1091
-    [ -f "$CONDA_BASE/etc/profile.d/conda.sh" ] && { set +u; . "$CONDA_BASE/etc/profile.d/conda.sh"; conda activate "$ENV"; set -u; }
+    [ -f "$CONDA_BASE/etc/profile.d/conda.sh" ] && { set +u; . "$CONDA_BASE/etc/profile.d/conda.sh"; conda activate "$CONDA_ENV"; set -u; }
     python3 -I "$REPO/scripts/benchmark_sets.py" summary "$OUT"
     ;;
   *) echo "usage: submit.sh smoke|full|status|collect"; exit 2 ;;

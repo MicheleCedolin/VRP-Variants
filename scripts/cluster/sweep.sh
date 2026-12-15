@@ -13,8 +13,7 @@ set -uo pipefail
 # shellcheck disable=SC1090
 . "${WORK:?WORK is set by submit.sh (qsub -v WORK=...)}/runs/$TAG/config.sh"
 if [ -f "$CONDA_BASE/etc/profile.d/conda.sh" ]; then
-  . "$CONDA_BASE/etc/profile.d/conda.sh"
-  conda activate "$ENV"
+  set +u; . "$CONDA_BASE/etc/profile.d/conda.sh"; conda activate "$CONDA_ENV"; set -u
 fi
 I=$((SGE_TASK_ID - 1))
 N="${SGE_TASK_LAST:?}"

@@ -22,7 +22,7 @@ bash scripts/cluster/submit.sh collect           # one CSV and the summary table
 | `sweep.sh` | one task of the array job: shard `SGE_TASK_ID-1` of `SGE_TASK_LAST`; a task that is started again continues where it stopped |
 
 Settings (variables): `SEEDS` (default `1 2 3 4 5`), `IPC` (iterations per customer, default 50; the budget of a run is
-`max(1000, IPC × n)`), `SETS` (default all 15), `TAG` (name of the run), `ENV` (conda environment, `vrpx`), `CONDA_BASE`
+`max(1000, IPC × n)`), `SETS` (default all 15), `TAG` (name of the run), `CONDA_ENV` (conda environment, `vrpx`), `CONDA_BASE`
 (`~/miniforge3`), `WORK` (`<repository>/work`), `JOBS` (compile jobs of `setup.sh`, 6).
 
 Notes
