@@ -65,10 +65,16 @@ CFG
     ;;
   status)
     TAG="${2:-${TAG:-full-$(date +%Y%m%d)}}"
+    started=0
     for f in "$WORK/runs/$TAG"/results/shard*.csv; do
-      [ -e "$f" ] && printf '%s: %s runs\n' "$(basename "$f")" "$(($(wc -l < "$f") - 1))"
+      [ -e "$f" ] || continue
+      started=$((started + 1))
+      # a file stays empty until its first run has finished (the header is written together with the first row)
+      n=$(wc -l < "$f"); n=$((n > 0 ? n - 1 : 0))
+      printf '%s: %s runs\n' "$(basename "$f")" "$n"
     done
-    echo "total: $(cat "$WORK/runs/$TAG"/results/shard*.csv 2>/dev/null | grep -vc '^set,instance')"
+    echo "tasks started: $started of $(grep '^SHARDS=' "$WORK/runs/$TAG/config.sh" | cut -d= -f2) (the others wait in the queue)"
+    echo "runs finished: $(cat "$WORK/runs/$TAG"/results/shard*.csv 2>/dev/null | grep -vc '^set,instance')"
     ;;
   collect)
     TAG="${2:-${TAG:-full-$(date +%Y%m%d)}}"
