@@ -9,7 +9,7 @@
 #   bash scripts/cluster/setup.sh        # on the login node, from a copy of this repository; about 15 to 30 minutes
 #
 # Variables (all optional): CONDA_BASE (default ~/miniforge3), CONDA_ENV (vrpx), WORK (sources and builds, default
-# <repository>/work), JOBS (compile jobs, default 6: the login node is shared), INSTANCES_COMMIT (the commit of
+# <repository>/work), JOBS (compile jobs of the native driver, default 6: the login node is shared), INSTANCES_COMMIT (the commit of
 # github.com/PyVRP/Instances that the numbers refer to).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,24 +40,35 @@ export CXX
 
 say "2. PyVRP $PYVRP_TAG and vrplib (PyVRP is built from source: there is no wheel for this C library)"
 PYVRP_VER="${PYVRP_TAG#v}"
-# The compiler package of conda sets CXXFLAGS (with its own -std=...) in the environment, which would override the C++20 that PyVRP
-# asks for: the build gets none of them. The C++ library goes into the extension, so that it needs nothing from the environment.
-pip_build() { env -u CXXFLAGS -u CFLAGS -u CPPFLAGS -u DEBUG_CXXFLAGS -u DEBUG_CFLAGS LDFLAGS="${LDFLAGS:-} -static-libstdc++ -static-libgcc" \
-  python3 -m pip install --no-input --config-settings="compile-args=-j$JOBS" "$@"; }
-if python3 -c "import importlib.metadata as m, sys; sys.exit(m.version('pyvrp') != '$PYVRP_VER')" 2>/dev/null; then
-  echo "pyvrp $PYVRP_VER is already installed"
-elif pip_build "pyvrp==$PYVRP_VER" --no-binary pyvrp; then
-  :
+# What a conda environment does to the build of PyVRP (found by building it with the compiler package of conda):
+#  * PyVRP asks for link-time optimisation (-flto) by default, and the "ar" of conda's binutils has no LTO plug-in: the static
+#    library of spdlog gets no symbol index, its code is left out of the extension and the import fails with
+#    "undefined symbol ... spdlog". PyVRP's build script passes no options on, so the build gets -fno-lto through the compiler
+#    flags (the last -flto/-fno-lto wins). LTO only changes speed, not results.
+#  * the compiler package sets CXXFLAGS and LDFLAGS of its own (-Wl,--gc-sections and others; older ones carry a -std=... that
+#    would override the C++20 that PyVRP asks for). The build gets none of them; only the C++ library goes into the extension,
+#    so that it needs nothing from the environment.
+# The build uses all the processors of the machine for about a minute, at low priority.
+pip_build() { env -u CFLAGS -u CPPFLAGS -u DEBUG_CXXFLAGS -u DEBUG_CFLAGS CXXFLAGS="-fno-lto" LDFLAGS="-fno-lto -static-libstdc++ -static-libgcc" \
+  nice -n 10 python3 -m pip install --no-input --no-cache-dir "$@"; }
+# a PyVRP that is installed but does not import (an earlier failed set-up) is built again
+if python3 -I -c "import importlib.metadata as m, pyvrp; assert m.version('pyvrp') == '$PYVRP_VER'" 2>/dev/null; then
+  echo "pyvrp $PYVRP_VER is already installed and imports"
 else
-  # Meson downloads spdlog and pybind11 while it builds, from addresses a firewall may close (codeload.github.com, wrapdb.mesonbuild.com):
-  # fetch them by hand, from github.com only, and build from the unpacked source
-  echo "-- the plain build failed: fetching the build dependencies by hand and building again"
-  mkdir -p "$WORK/pyvrp-sdist"
-  python3 -m pip download --no-input --no-deps --no-binary pyvrp -d "$WORK/pyvrp-sdist" "pyvrp==$PYVRP_VER"
-  rm -rf "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER"
-  tar -xzf "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER.tar.gz" -C "$WORK/pyvrp-sdist"
-  python3 -I "$HERE/prefetch_subprojects.py" "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER"
-  pip_build "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER"
+  python3 -m pip uninstall -y pyvrp 2>/dev/null || true
+  if ! pip_build "pyvrp==$PYVRP_VER" --no-binary pyvrp; then
+    # Meson downloads spdlog and pybind11 while it builds, from addresses a firewall may close (codeload.github.com, wrapdb.mesonbuild.com):
+    # fetch them by hand, from github.com only, and build from the unpacked source
+    echo "-- the plain build failed: fetching the build dependencies by hand and building again"
+    mkdir -p "$WORK/pyvrp-sdist"
+    python3 -m pip download --no-input --no-deps --no-binary pyvrp -d "$WORK/pyvrp-sdist" "pyvrp==$PYVRP_VER"
+    rm -rf "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER"
+    tar -xzf "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER.tar.gz" -C "$WORK/pyvrp-sdist"
+    python3 -I "$HERE/prefetch_subprojects.py" "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER"
+    pip_build "$WORK/pyvrp-sdist/pyvrp-$PYVRP_VER"
+  fi
+  # it must import: this is the error of the failed build, found here and not in the parity test
+  python3 -I -c "import pyvrp; print('pyvrp', pyvrp.__file__)"
 fi
 python3 -m pip install --no-input vrplib
 

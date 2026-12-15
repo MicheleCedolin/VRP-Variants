@@ -16,14 +16,14 @@ bash scripts/cluster/submit.sh collect           # one CSV and the summary table
 
 | File | What it does |
 | --- | --- |
-| `setup.sh` | conda environment (Python 3.12, `gxx_linux-64` 13), PyVRP 0.14.1 built from source, the native driver built with the same compiler, then the checks of CI: identical traces, costs, distances and routes against Python PyVRP (`scripts/parity.py`) and a two-instance benchmark run |
+| `setup.sh` | conda environment (Python 3.12, `gxx_linux-64` 13), PyVRP 0.14.1 built from source without LTO (conda's `ar` cannot handle LTO objects: the extension would lack spdlog), the native driver built with the same compiler, then the checks of CI: identical traces, costs, distances and routes against Python PyVRP (`scripts/parity.py`) and a two-instance benchmark run |
 | `prefetch_subprojects.py` | used by `setup.sh` when Meson cannot download spdlog and pybind11: fetches them from github.com and checks the hashes of the wrap files |
 | `submit.sh` | `smoke`, `full`, `status`, `collect` (above); writes the settings of a run to `work/runs/<tag>/config.sh` |
 | `sweep.sh` | one task of the array job: shard `SGE_TASK_ID-1` of `SGE_TASK_LAST`; a task that is started again continues where it stopped |
 
 Settings (variables): `SEEDS` (default `1 2 3 4 5`), `IPC` (iterations per customer, default 50; the budget of a run is
 `max(1000, IPC × n)`), `SETS` (default all 15), `TAG` (name of the run), `CONDA_ENV` (conda environment, `vrpx`), `CONDA_BASE`
-(`~/miniforge3`), `WORK` (`<repository>/work`), `JOBS` (compile jobs of `setup.sh`, 6).
+(`~/miniforge3`), `WORK` (`<repository>/work`), `JOBS` (compile jobs of the native driver in `setup.sh`, 6).
 
 Notes
 
