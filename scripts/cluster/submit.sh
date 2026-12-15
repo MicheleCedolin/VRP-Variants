@@ -19,6 +19,10 @@ WORK="${WORK:-$REPO/work}"
 CONDA_BASE="${CONDA_BASE:-$HOME/miniforge3}"
 CONDA_ENV="${CONDA_ENV:-vrpx}"
 MODE="${1:?usage: submit.sh smoke|full|status|collect}"
+# the login shell of an old cluster has no python3: every mode that needs it gets the environment of setup.sh
+if [ -f "$CONDA_BASE/etc/profile.d/conda.sh" ]; then
+  set +u; . "$CONDA_BASE/etc/profile.d/conda.sh"; conda activate "$CONDA_ENV"; set -u
+fi
 
 case "$MODE" in
   smoke|full)
@@ -50,7 +54,11 @@ CFG
     echo "run $TAG: $SHARDS shards, $AT_ONCE tasks at once, sets [$SETS], seeds [$SEEDS], $IPC iterations per customer"
     TC=(-tc "$AT_ONCE")
     if ! qsub -help 2>&1 | grep -q -e '-tc'; then
-      TC=(); echo "WARNING: this qsub has no -tc (tasks at once): all $SHARDS tasks may run at the same time"
+      # no limit on running tasks of an array job: the number of shards is the number of tasks at once
+      if [ "$SHARDS" -gt "$AT_ONCE" ]; then
+        echo "this qsub has no -tc (tasks at once), so all shards run at the same time: use the same number for both, e.g. full $AT_ONCE $AT_ONCE"; exit 1
+      fi
+      TC=()
     fi
     qsub -t "1-$SHARDS" ${TC[@]+"${TC[@]}"} -N "vrp-$TAG" -o "$RUN/logs" -v "TAG=$TAG,WORK=$WORK" "$HERE/sweep.sh"
     echo "watch: qstat -u \$USER      progress: bash scripts/cluster/submit.sh status $TAG"
@@ -71,8 +79,6 @@ CFG
       if [ "$first" = 1 ]; then cat "$f" >> "$OUT"; first=0; else tail -n +2 "$f" >> "$OUT"; fi
     done
     echo "$OUT: $(($(wc -l < "$OUT") - 1)) runs"
-    # shellcheck disable=SC1091
-    [ -f "$CONDA_BASE/etc/profile.d/conda.sh" ] && { set +u; . "$CONDA_BASE/etc/profile.d/conda.sh"; conda activate "$CONDA_ENV"; set -u; }
     python3 -I "$REPO/scripts/benchmark_sets.py" summary "$OUT"
     ;;
   *) echo "usage: submit.sh smoke|full|status|collect"; exit 2 ;;
