@@ -4,7 +4,7 @@
 #   bash scripts/cluster/submit.sh smoke                 # 2 tasks, 3 instances, a few minutes: does everything work in the queue?
 #   bash scripts/cluster/submit.sh full [SHARDS] [AT_ONCE]
 #                                                         # the whole sweep; defaults: 32 shards, 32 tasks at once
-#   bash scripts/cluster/submit.sh status [TAG]          # runs finished per shard (rows in the CSV files)
+#   bash scripts/cluster/submit.sh status [TAG]          # runs finished per shard (rows in the CSV files); TAG: the newest full run
 #   bash scripts/cluster/submit.sh collect [TAG]         # one CSV of all shards and the summary table
 #
 # Settings by variables: SEEDS ("1 2 3 4 5"), IPC (iterations per customer, 50), SETS (all sets), TAG (run name),
@@ -19,6 +19,8 @@ WORK="${WORK:-$REPO/work}"
 CONDA_BASE="${CONDA_BASE:-$HOME/miniforge3}"
 CONDA_ENV="${CONDA_ENV:-vrpx}"
 MODE="${1:?usage: submit.sh smoke|full|status|collect}"
+# status and collect without a name: the newest run that is not a smoke run (not the run of today's date, which may not exist)
+latest_run() { ls -1t "$WORK/runs" 2>/dev/null | grep -v '^smoke$' | head -1; }
 # the login shell of an old cluster has no python3: every mode that needs it gets the environment of setup.sh
 if [ -f "$CONDA_BASE/etc/profile.d/conda.sh" ]; then
   set +u; . "$CONDA_BASE/etc/profile.d/conda.sh"; conda activate "$CONDA_ENV"; set -u
@@ -64,7 +66,7 @@ CFG
     echo "watch: qstat -u \$USER      progress: bash scripts/cluster/submit.sh status $TAG"
     ;;
   status)
-    TAG="${2:-${TAG:-full-$(date +%Y%m%d)}}"
+    TAG="${2:-${TAG:-$(latest_run)}}"
     started=0
     for f in "$WORK/runs/$TAG"/results/shard*.csv; do
       [ -e "$f" ] || continue
@@ -77,7 +79,7 @@ CFG
     echo "runs finished: $(cat "$WORK/runs/$TAG"/results/shard*.csv 2>/dev/null | grep -vc '^set,instance')"
     ;;
   collect)
-    TAG="${2:-${TAG:-full-$(date +%Y%m%d)}}"
+    TAG="${2:-${TAG:-$(latest_run)}}"
     OUT="$WORK/runs/$TAG/results-$TAG.csv"
     first=1
     : > "$OUT"
