@@ -165,6 +165,54 @@ def cmd_run(args):
     args.fh.close()
 
 
+def detail(rows):
+    """Further tables for a finished sweep: how complete it is, size classes, seeds, best of the first k seeds, worst instances, time."""
+    ok = [r for r in rows if r["cost"] != ""]
+    feas = [r for r in ok if r["feasible"] == "1" and r["gap_pct"] != ""]
+    print(f"\n### Completeness\n\n{len(rows)} rows, {len(ok)} with a result, {len(feas)} feasible with a best-known value, "
+          f"{sum(1 for r in rows if r['error'])} with an error, {sum(1 for r in ok if r['feasible'] != '1')} infeasible; "
+          f"{len({(r['set'], r['instance']) for r in rows})} instances, seeds {sorted({r['seed'] for r in rows})}.")
+    bad = [r for r in rows if r["error"] or (r["cost"] != "" and r["feasible"] != "1")]
+    for r in bad[:10]:
+        print(f"  {r['set']} {r['instance']} seed {r['seed']}: {r['error'] or 'infeasible'}")
+
+    def per_instance(rs):  # (set, instance) -> {seed: gap}
+        d = {}
+        for r in rs:
+            d.setdefault((r["set"], r["instance"], int(r["n"])), {})[int(r["seed"])] = float(r["gap_pct"])
+        return d
+
+    inst = per_instance(feas)
+    classes = [("n <= 300", 0, 300), ("301 <= n <= 600", 301, 600), ("n > 600", 601, 10**9)]
+    print("\n### By size (best of the seeds; mean of seeds)\n\n| Size | Instances | Best of seeds: mean gap % | Mean of seeds: mean gap % | Best within 1 % |\n|---|---|---|---|---|")
+    for name, lo, hi in classes:
+        sel = [v for (s_, i_, n_), v in inst.items() if lo <= n_ <= hi]
+        if sel:
+            b = [min(v.values()) for v in sel]
+            print(f"| {name} | {len(sel)} | {statistics.fmean(b):+.2f} | {statistics.fmean(statistics.fmean(v.values()) for v in sel):+.2f} | "
+                  f"{sum(1 for g in b if g <= 1.0)} |")
+    seeds = sorted({int(r["seed"]) for r in feas})
+    print("\n### Best of the first k seeds: mean gap % per set\n\n| Set | " + " | ".join(f"k={k}" for k in range(1, len(seeds) + 1)) + " | Mean spread of seeds (max - min, % points) |\n|---|" + "---|" * (len(seeds) + 1))
+    for s_ in sorted({k[0] for k in inst}, key=lambda x: list(SETS).index(x) if x in SETS else len(SETS)):
+        vs = [v for (a, _, _), v in inst.items() if a == s_]
+        cells = []
+        for k in range(1, len(seeds) + 1):
+            first = seeds[:k]
+            g = [min(v[x] for x in first if x in v) for v in vs if any(x in v for x in first)]
+            cells.append(f"{statistics.fmean(g):+.2f}" if g else "-")
+        spread = [max(v.values()) - min(v.values()) for v in vs if len(v) > 1]
+        print(f"| {s_} | " + " | ".join(cells) + f" | {statistics.fmean(spread) if spread else 0:.2f} |")
+    worst = sorted(((min(v.values()), s_, i_, n_) for (s_, i_, n_), v in inst.items()), reverse=True)[:12]
+    print("\n### Twelve largest best-of-seeds gaps\n\n| Set | Instance | n | Best gap % |\n|---|---|---|---|")
+    for g, s_, i_, n_ in worst:
+        print(f"| {s_} | {i_} | {n_} | {g:+.2f} |")
+    t = {}
+    for r in ok:
+        t[r["set"]] = t.get(r["set"], 0.0) + float(r["sec"])
+    print(f"\n### Time (sum of the runs; the wall time of the sweep is shorter by the number of tasks)\n\nTotal {sum(t.values()) / 3600:.1f} CPU hours; per set: "
+          + ", ".join(f"{k} {v / 3600:.1f} h" for k, v in t.items()))
+
+
 def cmd_summary(args):
     rows = []
     for pat in args.csv:
@@ -199,6 +247,8 @@ def cmd_summary(args):
     errs = [r for r in rows if r["error"]]
     if errs:
         print(f"\n{len(errs)} rows with an error, first: {errs[0]['set']} {errs[0]['instance']}: {errs[0]['error']}")
+    if args.detail:
+        detail(rows)
     if below:
         print("\nBelow the best-known value (check units and rounding before believing it):")
         for s, k, g in below:
@@ -221,6 +271,7 @@ def main():
     r.add_argument("--out", required=True)
     s = sub.add_parser("summary")
     s.add_argument("csv", nargs="+")
+    s.add_argument("--detail", action="store_true", help="also: size classes, seeds, best of the first k seeds, worst instances, time")
     args = ap.parse_args()
     (cmd_run if args.cmd == "run" else cmd_summary)(args)
 

@@ -85,7 +85,7 @@ CFG
       if [ "$first" = 1 ]; then cat "$f" >> "$OUT"; first=0; else tail -n +2 "$f" >> "$OUT"; fi
     done
     echo "$OUT: $(($(wc -l < "$OUT") - 1)) runs"
-    python3 -I "$REPO/scripts/benchmark_sets.py" summary "$OUT"
+    python3 -I "$REPO/scripts/benchmark_sets.py" summary "$OUT" --detail | tee "$WORK/runs/$TAG/summary-$TAG.md"
     ;;
   *) echo "usage: submit.sh smoke|full|status|collect"; exit 2 ;;
 esac
