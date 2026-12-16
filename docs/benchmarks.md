@@ -9,14 +9,20 @@ in each section; the numbers of the tables are in `docs/data/`.
   types of the app except the simultaneous pickup and delivery (no benchmark: the example is derived), the open-route
   problem (its own comparison with 24 instances, see the README) and the latency problem (CCVRP instances, own comparison,
   see the README). That is **1,035 instances**; `scripts/benchmark_sets.py` runs them.
-* **Only a quick look has been run so far**: 53 of the 1,035 instances, chosen by a rule (below), one seed, 50 iterations per
-  customer (a run of 1 to 175 s on one core). It is a sample to check the pipeline and the units, not a statistic.
-  The full sweep (about 10 CPU hours per seed at this budget) is meant for a cluster.
-* In the sample the engine was feasible on all 53 instances and found the BKS exactly on 22 of them, never a cost below it.
-  The others ended 0.25 % to 5.3 % above. The size matters: the mean gap is 0.44 % on the 22 instances
-  with at most 300 customers and 2.18 % on the 17 with at least 900, where 50 iterations per customer is a short run.
+* **The full sweep has been run** (15 December 2026, a university cluster): all 1,035 instances, 5 seeds, 50 iterations per
+  customer (at least 1,000), 5,175 runs, 150.5 CPU hours, 5 h 52 min on 32 tasks. Every run was feasible and none ended below
+  the BKS. The best of the five seeds is on average **+1.16 %** above the BKS over all instances (the mean of the single seeds:
+  +1.48 %); it equals the BKS on 235 instances (22.7 %) and is within 1 % on 543 (52.5 %). The results by set are in the
+  section "Full sweep" below.
+* At this budget the pickup-and-delivery sets of 100 and 200 requests and the Solomon set are at or very near the BKS; the
+  sets with the largest remaining gap are MDVRPTW (+2.52 %), MTVRPTWR (+2.42 %), SDVRPTW (+2.29 %), VRPTW-GH1000 (+1.68 %)
+  and HFVRP (+1.53 %). The cause was not investigated.
+* The quick look of 53 instances (below) suggested that the gap grows with the size. The full sweep does not show that across
+  the sets (mean gap 1.15 % up to 300 customers, 1.11 % for 301 to 600, 1.21 % above 600), but that comparison is confounded
+  by the composition of the sets. Within the pickup-and-delivery family the gap does grow with the size (0.00, 0.04, 0.34,
+  0.46, 0.68 % for 100 to 800 requests). The earlier sentence came from a selection of instances and is withdrawn.
 * Do not read a gap of 1 to 5 % on a 1,000-customer instance as a limit of the method: the BKS of these sets come from long
-  runs of strong solvers, and the table says how many iterations were used.
+  runs of strong solvers, and the budget here is a fixed number of iterations, not a time.
 
 ## The benchmark sets
 
@@ -56,7 +62,8 @@ rounding of the engine (distances times 10, truncated), not the figure of the fi
 
 ## Quick look: 53 instances, one seed, 50 iterations per customer
 
-`python3 -I scripts/benchmark_sets.py run --seeds 1 --iters-per-customer 50 --jobs 2` with `--limit`, in two passes: first
+This was the first check of the pipeline and the units, before the full sweep; it is a sample, not a statistic (the
+full sweep below supersedes it). `python3 -I scripts/benchmark_sets.py run --seeds 1 --iters-per-customer 50 --jobs 2` with `--limit`, in two passes: first
 `--limit 2` with the earlier rule (the first and the last file of every set in alphabetical order: for CVRP, HFVRP and VRPB these
 are the 1000-customer instances, for the pickup-and-delivery sets `lc1_*_1` and `lrc2_*_9`), then, after the rule was changed to
 sizes, `--limit 3` (smallest, middle, largest by customers) for every set except the three largest pickup-and-delivery sizes.
@@ -125,6 +132,8 @@ How to read it:
   unit, including the families `lr` and `lrc1` of the 100- and 200-request sizes. The largest, `lrc2_8_9` (403 requests), was run with a second
   seed (40,300 iterations): the same cost as seed 1. After 5,000 iterations the same instance ends 5 % above. I did not investigate why these
   instances are so easy for this search, so read it as "equal on this sample", not as a result for the whole set of 296.
+  The full sweep shows that it does not hold for the larger sizes: 55 of 56 (Li100), 52 of 60 (Li200), 33 of 60 (Li400),
+  25 of 60 (Li600) and 19 of 60 (Li800) instances have the BKS as their best of five seeds.
 * One seed per instance and one budget: the table says nothing about the spread between seeds.
 * The costs of the large instances are not converged at 50 iterations per customer; the gap shrinks with the budget (seed 1 on the
   1000-customer prize-collecting instance C1_10_1: +38.0 % after 6,000 iterations, +18.5 % after 20,000, +9.6 % after 30,000, +2.3 % after 50,000).
@@ -148,25 +157,96 @@ work used differently, on one seed (so only an indication): one run with **four 
 wait, a longer single run was the better use of the same CPU time on three of the four; parallel runs are for the case
 that the wall time is what you have and the cores are idle. A run does not become faster.
 
-## Full sweep on a cluster (not done yet)
+## Full sweep (15 December 2026, cluster)
 
-Estimated from the speeds of the quick look (the speeds of the other instances of a set are interpolated by size, so this is an
-estimate), at 50 iterations per customer:
+All 1,035 instances, seeds 1 to 5, 50 iterations per customer (at least 1,000), one thread per run, 32 tasks of a Grid Engine
+job array (`scripts/cluster/`, run `full-20261215`). Engine: PyVRP v0.14.1 (commit `a1a9a700`, unchanged) with the C++ search loop of
+this repository, built with gcc 13.4 (static libstdc++); instances: PyVRP/Instances commit `7474b068`; repository commit `505830e`
+at the start. 5,175 runs; all feasible, none with an error, none below the BKS. Wall time 5 h 52 min, 150.5 CPU hours
+(the estimate made before the run was about 145 h; the first estimate on this page, 48 h for five seeds from the speeds of
+the development machine, was 3.1 times too low: the cluster nodes were 2.6 to 3.8 times slower in a smoke test and were shared with
+other jobs).
 
-| Set | Instances | CPU hours per seed |
-|---|---|---|
-| CVRP | 100 | 0.7 |
-| HFVRP | 100 | 1.0 |
-| VRPB | 90 | 1.1 |
-| VRPTW (Solomon + GH) | 116 | 0.7 |
-| MDVRPTW | 28 | 0.3 |
-| PDPTW (Li and Lim, five sizes) | 296 | 4.0 |
-| PCVRPTW | 60 | 0.6 |
-| MTVRPTWR | 171 | 0.5 |
-| SDVRPTW | 52 | 0.6 |
-| GVRP | 22 | 0.1 |
-| **All** | **1,035** | **about 9.6** |
+Gap in % to the BKS (units of the engine, see above). "Best of 5" is the best cost of the five seeds of an instance (a multi-start
+statistic, not the result of one run); "single seed" is the mean over all 5,175 single runs of the set. The columns "= BKS" and
+"within 1 %" count instances whose best of five is equal to the BKS or at most 1 % above. The largest gap is the worst instance
+of the set (best of five). Speed is the mean of iterations per second over the runs of the set on these nodes.
 
-Five seeds: about 48 CPU hours (about 24 hours on the two cores of the development machine, about 1 hour on 50 cores, more on
-older hardware). Ten times the budget (500 iterations per customer): about 480 CPU hours. Both are meant to run as a job array on a
-cluster with the static binary (`docs/native-driver.md`); `benchmark_sets.py summary` combines the files of all shards.
+| Set | Instances | Best of 5, mean | Single seed, mean | = BKS | within 1 % | Largest gap | Iterations/s | CPU hours |
+|---|---|---|---|---|---|---|---|---|
+| CVRP | 100 | +0.77 | +0.98 | 2 | 68 | +2.53 | 536 | 7.5 |
+| HFVRP | 100 | +1.53 | +1.93 | 0 | 22 | +4.54 | 423 | 9.3 |
+| VRPB | 90 | +1.13 | +1.36 | 0 | 38 | +2.86 | 299 | 17.6 |
+| VRPTW-Solomon | 56 | +0.18 | +0.36 | 36 | 53 | +1.55 | 827 | 0.5 |
+| VRPTW-GH1000 | 60 | +1.68 | +2.05 | 2 | 19 | +4.75 | 287 | 15.3 |
+| MDVRPTW | 28 | +2.52 | +3.01 | 0 | 0 | +3.60 | 317 | 4.6 |
+| PDPTW-Li100 | 56 | +0.00 | +0.04 | 55 | 56 | +0.15 | 342 | 1.5 |
+| PDPTW-Li200 | 60 | +0.04 | +0.12 | 52 | 60 | +0.59 | 235 | 4.5 |
+| PDPTW-Li400 | 60 | +0.34 | +0.56 | 33 | 51 | +2.87 | 191 | 11.3 |
+| PDPTW-Li600 | 60 | +0.46 | +0.76 | 25 | 47 | +2.65 | 149 | 22.1 |
+| PDPTW-Li800 | 60 | +0.68 | +0.98 | 19 | 42 | +2.50 | 136 | 32.1 |
+| PCVRPTW | 60 | +0.87 | +1.22 | 1 | 40 | +2.52 | 600 | 7.9 |
+| MTVRPTWR | 171 | +2.42 | +2.89 | 0 | 20 | +6.06 | 252 | 7.8 |
+| SDVRPTW | 52 | +2.29 | +2.90 | 4 | 11 | +4.23 | 334 | 7.7 |
+| GVRP | 22 | +0.68 | +1.17 | 6 | 16 | +1.68 | 1207 | 0.8 |
+| **All** | **1,035** | **+1.16** | **+1.48** | **235** | **543** | | | **150.5** |
+
+The table is in `docs/data/benchmarks-fullsweep-summary.csv`. The two means of the last row are weighted by the number of
+instances and computed from this table (not printed by the script). The per-run file of the sweep (5,175 rows) is on the cluster and is
+not in this repository; the table was typed from the printed output of `benchmark_sets.py summary --detail`.
+
+The largest gaps (best of five): MTVRPTWR RC2_2_01R0.25 (200 customers) +6.06 %, R2_2_01R0.75 +5.92 %, R2_2_05R0.25 +5.55 %;
+VRPTW-GH1000 RC2_10_4 +4.75 %; HFVRP X916-FSMFD +4.54 %. Ten of the twelve largest gaps are MTVRPTWR instances with 100 to 200
+customers. The cause was not investigated.
+
+**More seeds.** Mean gap of the best of the first k seeds (k = 1 is seed 1) and the spread between the seeds (maximum minus minimum
+cost, as % of the BKS, mean over the instances of the set):
+
+| Set | k = 1 | k = 3 | k = 5 | Spread |
+|---|---|---|---|---|
+| CVRP | +0.99 | +0.82 | +0.77 | 0.47 |
+| HFVRP | +1.86 | +1.63 | +1.53 | 0.87 |
+| VRPB | +1.32 | +1.19 | +1.13 | 0.50 |
+| VRPTW-Solomon | +0.33 | +0.23 | +0.18 | 0.40 |
+| VRPTW-GH1000 | +2.06 | +1.82 | +1.68 | 0.77 |
+| MDVRPTW | +2.99 | +2.58 | +2.52 | 1.01 |
+| PDPTW-Li100 | +0.02 | +0.00 | +0.00 | 0.08 |
+| PDPTW-Li200 | +0.10 | +0.05 | +0.04 | 0.18 |
+| PDPTW-Li400 | +0.51 | +0.39 | +0.34 | 0.54 |
+| PDPTW-Li600 | +0.70 | +0.51 | +0.46 | 0.72 |
+| PDPTW-Li800 | +1.03 | +0.75 | +0.68 | 0.69 |
+| PCVRPTW | +1.23 | +0.94 | +0.87 | 0.77 |
+| MTVRPTWR | +2.89 | +2.51 | +2.42 | 0.97 |
+| SDVRPTW | +3.04 | +2.47 | +2.29 | 1.29 |
+| GVRP | +1.15 | +0.79 | +0.68 | 1.19 |
+
+The gain of each further seed gets smaller (from the fourth to the fifth seed 0.02 to 0.10 percentage points). The spread
+between seeds is of the same size as the remaining gap in several sets (GVRP 1.19 against 0.68, MDVRPTW 1.01 against 2.52):
+the result of a single run on one instance is noisy and should not be read as a ranking of single instances.
+
+**By size** (best of five, all sets together): up to 300 customers +1.15 % (459 instances), 301 to 600 +1.11 % (179), above 600
++1.21 % (397). This is confounded by the sets (the 171 MTVRPTWR instances have 100 to 200 customers and a large gap; the
+pickup-and-delivery sets are large and near the BKS). For the size within each set, `benchmark_sets.py summary --detail` prints a
+table "Per set and size" (since commit `8159c1b`); it has not been run on the sweep yet.
+
+### What the numbers do not say
+
+* The budget is a number of iterations, not a time. It makes the result reproducible on any machine (the same costs were
+  obtained on the development machine and on the cluster in the smoke test and the parity runs), but an iteration costs very different times in different sets (136
+  to 1,207 per second above), so "50 iterations per customer" is not an equal time, and the table cannot be compared with results of
+  other solvers that were given a time limit. A comparison with another heuristic needs the same CPU time on the same machine.
+* One machine type, nodes shared with other jobs: the seconds of the runs (column `sec` of the per-run file) are indicative.
+* The BKS are those of the PyVRP/Instances repository, re-evaluated in the units of the engine; I did not verify that they are
+  the latest published values. For MDVRPTW the file values and our units differ by more than a scale (see above), and a gap of
+  +2.5 % there depends on the BKS being right in our units.
+* The engine was compared with the Python PyVRP only on RC208, PR11A and X-n101-k25 (two seeds, 1,000 iterations, identical
+  costs) and in the continuous tests, not on the whole sweep.
+* Seeds 1 to 5 are the same for all instances; no significance test was made.
+* The largest gaps are in the sets where the budget per customer is the same as elsewhere; whether they close with a longer
+  run was not measured yet (the earlier test on one prize-collecting instance shows the gap shrinking with the budget).
+
+### Cost of a longer budget
+
+Measured on this sweep, five seeds: 150.5 CPU hours at 50 iterations per customer. The time grows about linearly with the
+iterations (an assumption, not measured): 500 iterations per customer on all sets would be about 1,500 CPU hours; the five
+sets with the largest gaps (MTVRPTWR, SDVRPTW, MDVRPTW, HFVRP, VRPTW-GH1000: 44.7 CPU hours at 50) about 450 CPU hours.
