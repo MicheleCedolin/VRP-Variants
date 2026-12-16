@@ -191,9 +191,17 @@ def detail(rows):
             b = [min(v.values()) for v in sel]
             print(f"| {name} | {len(sel)} | {statistics.fmean(b):+.2f} | {statistics.fmean(statistics.fmean(v.values()) for v in sel):+.2f} | "
                   f"{sum(1 for g in b if g <= 1.0)} |")
+    order = lambda x: list(SETS).index(x) if x in SETS else len(SETS)  # noqa: E731
+    print("\n### Per set and size: best-of-seeds gap % (mean / median / 90th percentile, instances)\n\n| Set | " + " | ".join(c[0] for c in classes) + " |\n|---|" + "---|" * len(classes))
+    for s_ in sorted({k[0] for k in inst}, key=order):
+        cells = []
+        for _, lo, hi in classes:
+            g = sorted(min(v.values()) for (a, _, n_), v in inst.items() if a == s_ and lo <= n_ <= hi)
+            cells.append(f"{statistics.fmean(g):+.2f} / {statistics.median(g):+.2f} / {g[min(len(g) - 1, int(0.9 * len(g)))]:+.2f} ({len(g)})" if g else "-")
+        print(f"| {s_} | " + " | ".join(cells) + " |")
     seeds = sorted({int(r["seed"]) for r in feas})
     print("\n### Best of the first k seeds: mean gap % per set\n\n| Set | " + " | ".join(f"k={k}" for k in range(1, len(seeds) + 1)) + " | Mean spread of seeds (max - min, % points) |\n|---|" + "---|" * (len(seeds) + 1))
-    for s_ in sorted({k[0] for k in inst}, key=lambda x: list(SETS).index(x) if x in SETS else len(SETS)):
+    for s_ in sorted({k[0] for k in inst}, key=order):
         vs = [v for (a, _, _), v in inst.items() if a == s_]
         cells = []
         for k in range(1, len(seeds) + 1):
