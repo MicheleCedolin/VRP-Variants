@@ -76,7 +76,11 @@ CFG
       fi
       TC=()
     fi
-    qsub -t "1-$SHARDS" ${TC[@]+"${TC[@]}"} -N "vrp-$TAG" -o "$RUN/logs" -v "TAG=$TAG,WORK=$WORK" "$HERE/sweep.sh"
+    # a task that was running on a node that fails or is restarted is queued again by the scheduler (the script continues
+    # where it stopped); only if this qsub knows the option
+    RERUN=()
+    if qsub -help 2>&1 | grep -q -e '-r y'; then RERUN=(-r y); fi
+    qsub -t "1-$SHARDS" ${TC[@]+"${TC[@]}"} ${RERUN[@]+"${RERUN[@]}"} -N "vrp-$TAG" -o "$RUN/logs" -v "TAG=$TAG,WORK=$WORK" "$HERE/sweep.sh"
     echo "watch: qstat -u \$USER      progress: bash scripts/cluster/submit.sh status $TAG"
     ;;
   status)
@@ -90,7 +94,14 @@ CFG
       printf '%s: %s runs\n' "$(basename "$f")" "$n"
     done
     echo "tasks started: $started of $(grep '^SHARDS=' "$WORK/runs/$TAG/config.sh" | cut -d= -f2) (the others wait in the queue)"
-    echo "runs finished: $(cat "$WORK/runs/$TAG"/results/shard*.csv 2>/dev/null | grep -vc '^set,instance')"
+    total=$( . "$WORK/runs/$TAG/config.sh"; WORK="$WORK" REPO="$REPO" SETS="$SETS" SEEDS="$SEEDS" LIMIT="$LIMIT" python3 -I -c "
+import os, sys
+sys.path.insert(0, os.environ['REPO'] + '/scripts')
+import benchmark_sets as b
+lim = int(os.environ.get('LIMIT') or 0)
+n = sum(min(len(b.instance_list(os.environ['WORK'] + '/instances', s)), lim or 10**9) for s in os.environ['SETS'].split())
+print(n * len(os.environ['SEEDS'].split()))" 2>/dev/null || echo '?' )
+    echo "runs finished: $(cat "$WORK/runs/$TAG"/results/shard*.csv 2>/dev/null | grep -vc '^set,instance') of $total"
     ;;
   collect)
     TAG="${2:-${TAG:-$(latest_run)}}"

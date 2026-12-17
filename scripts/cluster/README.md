@@ -33,6 +33,10 @@ checks that the costs of that checkpoint are identical to the earlier ones.
 
 Notes
 
+* `submit.sh` queues the array job as rerunnable (`qsub -r y`, when this qsub knows the option): a task on a node that fails
+  or is restarted is started again by the scheduler and continues where it stopped. A task that was killed for another reason
+  (a time limit of the queue, `qdel`) is not started again: run the same `submit.sh full ...` command again (same tag and
+  number of shards); the finished runs are skipped. `status` shows the runs finished and the runs expected.
 * One run is single-threaded; a task runs its instances one after the other. The number of tasks at once (`-tc`) is what
   keeps the sweep to a part of a shared queue.
 * The shards are balanced: the instances are sorted by size, largest first, and shard `i` takes every N-th. Do not change
