@@ -250,3 +250,39 @@ table "Per set and size" (since commit `8159c1b`); it has not been run on the sw
 Measured on this sweep, five seeds: 150.5 CPU hours at 50 iterations per customer. The time grows about linearly with the
 iterations (an assumption, not measured): 500 iterations per customer on all sets would be about 1,500 CPU hours; the five
 sets with the largest gaps (MTVRPTWR, SDVRPTW, MDVRPTW, HFVRP, VRPTW-GH1000: 44.7 CPU hours at 50) about 450 CPU hours.
+
+## Planned runs: 500 iterations per customer, ten seeds (written on 17 December 2026, before the results)
+
+The plan is written down before the runs finish, so that nothing is chosen after seeing the results.
+
+* **Budget and checkpoints.** 500 iterations per customer (at least 1,000), with the best cost and the engine seconds recorded at
+  50, 100, 200 and 500 iterations per customer in the same run (`native_solve ... checkpoints=...`). The cost at a checkpoint is the
+  cost of a run with that budget and the same seed (tested), so the 50-iteration column of these runs must equal the sweep above
+  for the seeds 1 to 5 (`benchmark_sets.py compare`); a difference would be a fault and is reported.
+* **Seeds.** Ten seeds, 1 to 10, fixed in advance, the same for every instance and set. All ten runs of every instance are kept and
+  reported; no run is dropped or replaced. The seeds are in the column `seed` of every result file, and the engine is deterministic
+  for a given instance, seed and iteration count, so each row can be reproduced. Five seeds were not enough to estimate the
+  variation between runs (the spread of the five seeds was 0.4 to 1.3 percentage points, of the size of the remaining gap in several
+  sets); ten is a common choice when stochastic heuristics are compared, not a statistical threshold, and I did not check a specific source for it
+  (guidance on reporting: "Good laboratory practice for optimization research", Journal of the Operational Research Society 67, 676-689, 2016, as
+  cited by Vidal (2022); I have not read it).
+* **What is reported.** The main figure is the mean over the ten seeds of the single runs (what one run delivers), with the standard
+  deviation between seeds; the best of the ten is reported as a second figure (a multi-start result, not the result of one run).
+  Gaps are relative to the BKS as evaluated in the engine's units (see above).
+* **Sets and runs.**
+
+| Tag | Sets | Seeds | Expected runs | Estimated CPU hours (not measured) |
+|---|---|---|---|---|
+| `hard-500-20261217` | MTVRPTWR, SDVRPTW, MDVRPTW, HFVRP, VRPTW-GH1000 | 1-5 | 2,055 | about 447 |
+| `hard-500-s06-10` | the same five sets | 6-10 | 2,055 | about 447 |
+| `rest-500-s01-05` | CVRP, VRPB, PCVRPTW, GVRP, VRPTW-Solomon, PDPTW-Li100 ... Li800 | 1-5 | 3,120 (624 instances) | about 1,058 |
+| `rest-500-s06-10` | the same ten sets | 6-10 | 3,120 | about 1,058 |
+
+  The estimates are ten times the CPU hours of the 50-iteration sweep for the same sets and seeds, assuming the time grows linearly with
+  the iterations.
+* **Software.** Repository commit `bb8c5d62` (the cluster scripts changed afterwards, the engine and the runner did not), PyVRP v0.14.1
+  (`a1a9a700`), instances commit `7474b068`, `native_solve` sha256 `7e900ae000dae5cf6992a89ace041db539fc432d7c8b450010d1ccf1c31e308d`
+  (built with gcc 13.4.0 on the cluster), one thread per run, the run time limit of a single run 43,200 s for the `rest` runs and 7,200 s
+  (default) for the `hard` runs.
+* **Reproducing.** `SETS="..." SEEDS="..." IPC=500 CHECKPOINTS="50 100 200 500" TAG=... bash scripts/cluster/submit.sh full 32 32`
+  (`scripts/cluster/README.md`), then `submit.sh collect TAG`. The result files will be added to `docs/data/` when the runs are finished.
