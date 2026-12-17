@@ -282,7 +282,7 @@ The plan is written down before the runs finish, so that nothing is chosen after
   the iterations.
 * **Software.** Repository commit `bb8c5d62` (the cluster scripts changed afterwards, the engine and the runner did not), PyVRP v0.14.1
   (`a1a9a700`), instances commit `7474b068`, `native_solve` sha256 `7e900ae000dae5cf6992a89ace041db539fc432d7c8b450010d1ccf1c31e308d`
-  (built with gcc 13.4.0 on the cluster), one thread per run, the run time limit of a single run 43,200 s for the `rest` runs and 7,200 s
-  (default) for the `hard` runs.
+  (built with gcc 13.4.0 on the cluster), one thread per run, the time limit of a single run 43,200 s, except for the first run (`hard-500-20261217`), which
+  has the default of 7,200 s (a run that reaches the limit is recorded as an error and is not repeated when the run is continued).
 * **Reproducing.** `SETS="..." SEEDS="..." IPC=500 CHECKPOINTS="50 100 200 500" TAG=... bash scripts/cluster/submit.sh full 32 32`
   (`scripts/cluster/README.md`), then `submit.sh collect TAG`. The result files will be added to `docs/data/` when the runs are finished.
