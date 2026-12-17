@@ -269,6 +269,10 @@ The plan is written down before the runs finish, so that nothing is chosen after
 * **What is reported.** The main figure is the mean over the ten seeds of the single runs (what one run delivers), with the standard
   deviation between seeds; the best of the ten is reported as a second figure (a multi-start result, not the result of one run).
   Gaps are relative to the BKS as evaluated in the engine's units (see above).
+  `scripts/seed_stats.py` computes these numbers (also the mean over the seeds of the set mean, with its standard deviation between
+  seeds, and the standard deviation between seeds within an instance) for every checkpoint; only instances that have a feasible result for
+  every one of the ten seeds are counted, and the table says how many that is:
+  `python3 scripts/seed_stats.py 'work/runs/hard-500-*/results-*.csv' 'work/runs/rest-500-*/results-*.csv' --seeds 1-10 --csv-out seed-stats.csv`.
 * **Sets and runs.**
 
 | Tag | Sets | Seeds | Expected runs | Estimated CPU hours (not measured) |

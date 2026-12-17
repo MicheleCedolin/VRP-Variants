@@ -45,3 +45,10 @@ Notes
   repository (it is in `.gitignore`).
 * Everything is built at the pinned commits (`PYVRP_PIN` for PyVRP; the commit of the instances is written in
   `setup.sh` and in `work/setup-report.txt`), so another machine gets the same numbers for the same seeds.
+
+## Statistics over the seeds
+
+After `collect` has been run for every TAG, `python3 scripts/seed_stats.py 'work/runs/hard-500-*/results-*.csv' 'work/runs/rest-500-*/results-*.csv' --seeds 1-10`
+prints, for every set and checkpoint, the mean gap of a single run with its standard deviation between seeds, the standard deviation within an
+instance, and the best of the first 5 and of all 10 seeds. It only reads the result files; it can be run while jobs are still running (instances
+with missing seeds are then reported as incomplete).
