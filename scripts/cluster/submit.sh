@@ -8,7 +8,10 @@
 #   bash scripts/cluster/submit.sh collect [TAG]         # one CSV of all shards and the summary table
 #
 # Settings by variables: SEEDS ("1 2 3 4 5"), IPC (iterations per customer, 50), SETS (all sets), TAG (run name),
-# LIMIT (only this many instances per set, for a pilot).
+# LIMIT (only this many instances per set, for a pilot), CHECKPOINTS (e.g. "50 100 200 500": also the best cost and the
+# seconds at these budgets, each at most IPC; the run then needs the native_solve of commit "checkpoints" or later),
+# REF (with collect: CSV of an earlier sweep) and REF_AT (its budget in iterations per customer, default 50): the costs of
+# that checkpoint must equal the earlier ones.
 # The number of tasks at once (qsub -tc) keeps the sweep to a part of the shared queue; the shards are balanced
 # (largest instances first, every N-th), so that they finish at about the same time. Do not change SHARDS when a run is
 # continued: a shard is identified by its number.
@@ -30,14 +33,24 @@ case "$MODE" in
   smoke|full)
     if [ "$MODE" = smoke ]; then
       TAG="${TAG:-smoke}"; SHARDS=2; AT_ONCE=2
-      SETS="${SETS:-CVRP SDVRPTW GVRP}"; SEEDS="${SEEDS:-1}"; IPC="${IPC:-20}"; LIMIT=1
+      SETS="${SETS:-CVRP SDVRPTW GVRP}"; SEEDS="${SEEDS:-1}"; IPC="${IPC:-20}"; LIMIT=1; CHECKPOINTS="${CHECKPOINTS:-}"
     else
       SHARDS="${2:-32}"; AT_ONCE="${3:-32}"
       TAG="${TAG:-full-$(date +%Y%m%d)}"
       SETS="${SETS:-$(python3 -I -c "import sys; sys.path.insert(0, '$REPO/scripts'); import benchmark_sets as b; print(' '.join(b.SETS))")}"
-      SEEDS="${SEEDS:-1 2 3 4 5}"; IPC="${IPC:-50}"; LIMIT="${LIMIT:-}"
+      SEEDS="${SEEDS:-1 2 3 4 5}"; IPC="${IPC:-50}"; LIMIT="${LIMIT:-}"; CHECKPOINTS="${CHECKPOINTS:-}"
     fi
     test -x "$WORK/native/native_solve" || { echo "run scripts/cluster/setup.sh first"; exit 1; }
+    for c in $CHECKPOINTS; do
+      awk -v c="$c" -v m="$IPC" 'BEGIN { exit !(c + 0 > 0 && c + 0 <= m + 0) }' || { echo "checkpoint $c must be above 0 and at most IPC=$IPC"; exit 1; }
+    done
+    if [ -n "$CHECKPOINTS" ]; then
+      probe="$("$WORK/native/native_solve" /dev/null 1 1 checkpoints=0 2>&1 || true)"   # a driver with checkpoints refuses the 0 before it reads the file
+      case "$probe" in
+        *"bad checkpoint"*) ;;
+        *) echo "this native_solve does not know checkpoints: git pull, then bash scripts/cluster/setup.sh (it rebuilds the binary)"; exit 1 ;;
+      esac
+    fi
     RUN="$WORK/runs/$TAG"
     if [ -e "$RUN/config.sh" ] && ! cmp -s <(printf 'SHARDS=%s\n' "$SHARDS") <(grep '^SHARDS=' "$RUN/config.sh"); then
       echo "run $TAG exists with another number of shards; use another TAG"; exit 1
@@ -52,8 +65,9 @@ SETS="$SETS"
 SEEDS="$SEEDS"
 IPC="$IPC"
 LIMIT="$LIMIT"
+CHECKPOINTS="$CHECKPOINTS"
 CFG
-    echo "run $TAG: $SHARDS shards, $AT_ONCE tasks at once, sets [$SETS], seeds [$SEEDS], $IPC iterations per customer"
+    echo "run $TAG: $SHARDS shards, $AT_ONCE tasks at once, sets [$SETS], seeds [$SEEDS], $IPC iterations per customer${CHECKPOINTS:+, checkpoints [$CHECKPOINTS]}"
     TC=(-tc "$AT_ONCE")
     if ! qsub -help 2>&1 | grep -q -e '-tc'; then
       # no limit on running tasks of an array job: the number of shards is the number of tasks at once
@@ -88,6 +102,9 @@ CFG
     done
     echo "$OUT: $(($(wc -l < "$OUT") - 1)) runs"
     python3 -I "$REPO/scripts/benchmark_sets.py" summary "$OUT" --detail | tee "$WORK/runs/$TAG/summary-$TAG.md"
+    if [ -n "${REF:-}" ]; then
+      echo; python3 -I "$REPO/scripts/benchmark_sets.py" compare "$REF" "$OUT" --checkpoint "${REF_AT:-50}" | tee -a "$WORK/runs/$TAG/summary-$TAG.md"
+    fi
     ;;
   *) echo "usage: submit.sh smoke|full|status|collect"; exit 2 ;;
 esac

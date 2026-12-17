@@ -18,7 +18,7 @@ PyVRP 0.14.1 (`scripts/parity.py` checks this in CI, also for the released binar
 
 ```
 python3 -I scripts/export_instance.py INSTANCE.vrp instance.txt dimacs    # needs: pip install pyvrp==0.14.1 vrplib
-native_solve instance.txt SEED ITERATIONS [trace.csv]
+native_solve instance.txt SEED ITERATIONS [trace.csv] [checkpoints=N1,N2,...]
 ```
 
 The third argument of the exporter is the rounding of the distances and must be the one of the benchmark set:
@@ -27,7 +27,10 @@ multi-trip: distances times 10, truncated), `exact` (Li and Lim, site-dependent:
 PyVRP benchmark files). Further words after it: `open` (open routes), `fleet` (fewer vehicles first), `spd`
 (simultaneous pickup and delivery, derived pickups). The output has `cost`, `distance`, `feasible`, `iterations` and the
 `routes`; the cost is in the integer units of the instance (divide by 10 or 1000 for the usual units; HFVRP files have
-their unit costs multiplied by 100). The optional `trace.csv` holds the penalised cost of every iteration.
+their unit costs multiplied by 100). The optional `trace.csv` holds the penalised cost of every iteration. With `checkpoints=` as the last argument the output also has
+`"checkpoints"`: for each listed iteration count (at most ITERATIONS) the best cost so far, whether it is feasible, and the
+seconds until then. The search does not depend on the iteration limit, so this cost is the cost of a run with that limit and
+the same seed (tested in CI against separate runs); no trace file can be combined with it.
 
 ## Benchmark sweeps on a cluster
 

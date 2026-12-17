@@ -1,9 +1,13 @@
 // Native driver for the engine C API: reads an instance in the plain-text
 // format written by scripts/export_instance.py, solves it, prints JSON.
 //
-//   native_solve <instance.txt> <seed> <maxIterations> [trace.csv] [sliced]
+//   native_solve <instance.txt> <seed> <maxIterations> [trace.csv] [sliced] [checkpoints=N1,N2,...]
 // With "sliced" the solve runs through the session API in slices of 37
 // iterations; the result must equal the single-call result.
+// With "checkpoints=" (always the last argument) the solve runs through the session API and the output gets
+// "checkpoints": for each listed iteration count (at most maxIterations) the best cost so far, whether it is
+// feasible, and the seconds spent until then. The search does not depend on the iteration limit, so the best cost at
+// checkpoint k equals the result of a run with maxIterations = k and the same seed (tested). No trace file then.
 #include "../src/pyvrp_engine.h"
 
 #include <cstdint>
@@ -23,6 +27,26 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "usage: %s instance.txt seed maxIters [trace.csv]\n",
                      argv[0]);
         return 2;
+    }
+
+    std::vector<int64_t> checkpoints;
+    if (argc > 4 && std::string(argv[argc - 1]).rfind("checkpoints=", 0) == 0)
+    {
+        std::istringstream list(std::string(argv[argc - 1]).substr(12));
+        std::string item;
+        while (std::getline(list, item, ','))
+        {
+            auto const v = std::strtoll(item.c_str(), nullptr, 10);
+            if (v <= 0)
+            {
+                std::fprintf(stderr, "bad checkpoint: %s\n", item.c_str());
+                return 2;
+            }
+            checkpoints.push_back(v);
+        }
+        std::sort(checkpoints.begin(), checkpoints.end());
+        checkpoints.erase(std::unique(checkpoints.begin(), checkpoints.end()), checkpoints.end());
+        --argc;
     }
 
     std::ifstream in(argv[1]);
@@ -127,8 +151,57 @@ int main(int argc, char **argv)
         opts.trace = trace.data();
     }
 
+    struct Checkpoint
+    {
+        int64_t iterations;
+        int32_t feasible;
+        int64_t cost;
+        double seconds;
+    };
+    std::vector<Checkpoint> reached;
+
     PvResult *res = nullptr;
-    if (argc > 5 && std::string(argv[5]) == "sliced")
+    if (!checkpoints.empty())
+    {
+        if (argc > 4 && std::string(argv[4]) != "-")
+        {
+            std::fprintf(stderr, "checkpoints and a trace file cannot be combined\n");
+            return 2;
+        }
+        auto *session = pv_session_create(inst, opts.seed);
+        if (!session)
+        {
+            std::fprintf(stderr, "session error: %s\n", pv_last_error());
+            return 1;
+        }
+        int64_t done = 0;
+        auto advance = [&](int64_t target) {
+            while (done < target)
+            {
+                auto const step = pv_session_step(session, target - done, 0);
+                if (step < 0)
+                {
+                    std::fprintf(stderr, "step error: %s\n", pv_last_error());
+                    std::exit(1);
+                }
+                if (step == 0)
+                    break;
+                done += step;
+            }
+        };
+        for (auto const cp : checkpoints)
+        {
+            if (cp > opts.maxIterations)
+                break;
+            advance(cp);
+            reached.push_back({done, pv_session_best_feasible(session), pv_session_best_cost(session),
+                               pv_session_runtime(session)});
+        }
+        advance(opts.maxIterations);
+        res = pv_session_result(session);
+        pv_session_free(session);
+    }
+    else if (argc > 5 && std::string(argv[5]) == "sliced")
     {
         auto *session = pv_session_create(inst, opts.seed);
         if (!session)
@@ -171,12 +244,22 @@ int main(int argc, char **argv)
     }
 
     std::printf("{\"feasible\":%d,\"cost\":%lld,\"distance\":%lld,"
-                "\"iterations\":%lld,\"runtime\":%.6f,\"routes\":[",
+                "\"iterations\":%lld,\"runtime\":%.6f,",
                 pv_result_feasible(res),
                 static_cast<long long>(pv_result_cost(res)),
                 static_cast<long long>(pv_result_distance(res)),
                 static_cast<long long>(pv_result_iterations(res)),
                 pv_result_runtime(res));
+    if (!checkpoints.empty())
+    {
+        std::printf("\"checkpoints\":[");
+        for (size_t k = 0; k != reached.size(); ++k)
+            std::printf("%s{\"iterations\":%lld,\"feasible\":%d,\"cost\":%lld,\"runtime\":%.6f}", k ? "," : "",
+                        static_cast<long long>(reached[k].iterations), reached[k].feasible,
+                        static_cast<long long>(reached[k].cost), reached[k].seconds);
+        std::printf("],");
+    }
+    std::printf("\"routes\":[");
 
     for (int32_t r = 0; r != pv_result_num_routes(res); ++r)
     {

@@ -2,7 +2,8 @@
 
     python3 -I scripts/benchmark_sets.py run --instances PATH/TO/PyVRP/Instances --native build/native/native_solve \
         --sets CVRP VRPB --seeds 1 2 3 --iters-per-customer 50 --out results/shard0.csv [--shard 0/8] [--jobs 2] [--limit 3]
-    python3 -I scripts/benchmark_sets.py summary results/*.csv
+    python3 -I scripts/benchmark_sets.py summary results/*.csv [--detail]
+    python3 -I scripts/benchmark_sets.py compare earlier.csv new.csv --checkpoint 50
 
 Design (so that the numbers can be reproduced and compared):
   * The run is limited by iterations, not by time: the same seed and iteration count give the same routes on every
@@ -12,6 +13,10 @@ Design (so that the numbers can be reproduced and compared):
     evaluated on the instance exactly as the engine reads it (same rounding), so the units are always the engine's. The
     line of the file is kept in the column bks_file; the two differ by the scale of the set (for example 10 for the
     DIMACS rounding of the time-window sets) and, for the MDVRPTW file, by more than that (see docs/benchmarks.md).
+  * Checkpoints (--checkpoints-per-customer 50 100 200, with --iters-per-customer 500): one run reports the best cost
+    and the seconds spent at each checkpoint (the column "checkpoints", JSON). The search does not depend on the iteration
+    limit, so the cost at checkpoint k is the cost of a run with that limit and the same seed; "compare" checks it
+    against an earlier sweep. Seconds are those of the engine (setup and search, no process start or file reading).
   * Sharding: --shard i/N takes every N-th instance after sorting by size (largest first), so the shards are balanced
     and any scheduler can run them as independent jobs. Rows are appended as they finish; an existing CSV is resumed.
 """
@@ -49,7 +54,7 @@ SETS = {
     "GVRP": ("GVRP", "round"),
 }
 FIELDS = ["set", "instance", "n", "seed", "iters", "iterations", "cost", "feasible", "routes", "bks", "bks_file",
-          "gap_pct", "sec", "rounding", "error"]
+          "gap_pct", "sec", "rounding", "error", "checkpoints"]
 
 
 def instance_list(root, set_name):
@@ -99,6 +104,9 @@ def run_instance(args, set_name, path, writer, lock):
         n = data.num_clients + 2 * data.num_shipments
         bks, bks_file = evaluate_bks(pyvrp, data, path[:-4] + ".sol")
         iters = max(1000, int(args.iters_per_customer * n))
+        cps = {}  # iterations -> per-customer label, in the same units as the budget (at least 1000)
+        for c in args.checkpoints_per_customer:
+            cps.setdefault(max(1000, int(c * n)), c)
         with tempfile.TemporaryDirectory() as tmp:
             txt = os.path.join(tmp, "i.txt")
             export(data, txt)
@@ -109,13 +117,21 @@ def run_instance(args, set_name, path, writer, lock):
                     continue
                 t0 = time.perf_counter()
                 try:
-                    out = subprocess.run([args.native, txt, str(seed), str(iters)], capture_output=True, text=True,
-                                         check=True, timeout=args.timeout).stdout
+                    cmd = [args.native, txt, str(seed), str(iters)]
+                    if cps:
+                        cmd.append("checkpoints=" + ",".join(str(k) for k in sorted(cps)))
+                    out = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=args.timeout).stdout
                     r = json.loads(out)
                     row.update(iterations=r["iterations"], cost=r["cost"], feasible=int(bool(r["feasible"])),
                                routes=len(r["routes"]))
                     if r["feasible"] and bks:
                         row["gap_pct"] = f"{100.0 * (r['cost'] - bks) / bks:.4f}"
+                    if cps:
+                        row["checkpoints"] = json.dumps(
+                            [{"c": cps[cp["iterations"]], "iterations": cp["iterations"], "feasible": cp["feasible"],
+                              "cost": cp["cost"] if cp["feasible"] else None,
+                              "gap_pct": round(100.0 * (cp["cost"] - bks) / bks, 4) if cp["feasible"] and bks else None,
+                              "sec": round(cp["runtime"], 3)} for cp in r["checkpoints"]], separators=(",", ":"))
                 except Exception as e:  # noqa: BLE001
                     row["error"] = type(e).__name__ + ": " + str(e)[:120]
                 row["sec"] = f"{time.perf_counter() - t0:.2f}"
@@ -134,6 +150,9 @@ def run_instance(args, set_name, path, writer, lock):
 
 def cmd_run(args):
     args.seeds = [int(s) for s in args.seeds]
+    args.checkpoints_per_customer = sorted({float(c) for c in args.checkpoints_per_customer})
+    if args.checkpoints_per_customer and args.checkpoints_per_customer[-1] > args.iters_per_customer:
+        sys.exit("--checkpoints-per-customer must not exceed --iters-per-customer")
     jobs = []
     for s in args.sets:
         paths = instance_list(args.instances, s)
@@ -153,8 +172,14 @@ def cmd_run(args):
                 if r["cost"] != "" or r["error"]:
                     args.done.add((r["set"], r["instance"], r["seed"]))
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    fieldnames = FIELDS
+    if not new:  # an existing file keeps its own columns, so that a resumed run stays consistent
+        with open(args.out) as fh:
+            fieldnames = next(csv.reader(fh))
+        if args.checkpoints_per_customer and "checkpoints" not in fieldnames:
+            sys.exit(f"{args.out} has no column 'checkpoints': use another file")
     args.fh = open(args.out, "a", newline="")
-    writer = csv.DictWriter(args.fh, FIELDS)
+    writer = csv.DictWriter(args.fh, fieldnames, restval="", extrasaction="ignore")
     if new:
         writer.writeheader()
     lock = threading.Lock()
@@ -163,6 +188,35 @@ def cmd_run(args):
     with ThreadPoolExecutor(max_workers=args.jobs) as ex:
         list(ex.map(lambda j: run_instance(args, j[0], j[1], writer, lock), jobs))
     args.fh.close()
+
+
+def budget_table(ok, order):
+    """Runs with checkpoints: the gap and the seconds as a function of the budget, per set."""
+    cp_rows = [(r, json.loads(r["checkpoints"])) for r in ok if r.get("checkpoints")]
+    if not cp_rows:
+        return
+    cs = sorted({cp["c"] for _, cps in cp_rows for cp in cps})
+    print("\n### Budget: gap % to the BKS at each checkpoint (best of the seeds / mean of the seeds) and mean seconds of a run until then\n\n"
+          "Checkpoints in iterations per customer; seconds are those of the engine on the machines of the sweep (shared nodes: indicative).\n\n| Set | "
+          + " | ".join(f"{c:g}" for c in cs) + " |\n|---|" + "---|" * len(cs))
+    for s_ in sorted({r["set"] for r, _ in cp_rows}, key=order):
+        cells = []
+        for c in cs:
+            per, secs = {}, []
+            for r, cps in cp_rows:
+                if r["set"] != s_:
+                    continue
+                for cp in cps:
+                    if cp["c"] == c:
+                        secs.append(cp["sec"])
+                        if cp["gap_pct"] is not None:
+                            per.setdefault(r["instance"], []).append(cp["gap_pct"])
+            if per:
+                cells.append(f"{statistics.fmean(min(v) for v in per.values()):+.2f} / "
+                             f"{statistics.fmean(statistics.fmean(v) for v in per.values()):+.2f} / {statistics.fmean(secs):.0f} s")
+            else:
+                cells.append("-")
+        print(f"| {s_} | " + " | ".join(cells) + " |")
 
 
 def detail(rows):
@@ -214,6 +268,7 @@ def detail(rows):
     print("\n### Twelve largest best-of-seeds gaps\n\n| Set | Instance | n | Best gap % |\n|---|---|---|---|")
     for g, s_, i_, n_ in worst:
         print(f"| {s_} | {i_} | {n_} | {g:+.2f} |")
+    budget_table(ok, order)
     t = {}
     for r in ok:
         t[r["set"]] = t.get(r["set"], 0.0) + float(r["sec"])
@@ -263,6 +318,34 @@ def cmd_summary(args):
             print(f"  {s} {k}: {g:+.4f} %")
 
 
+def cmd_compare(args):
+    """Compares the costs of an earlier sweep (same budget) with one checkpoint of a run with checkpoints."""
+    def load(path):
+        with open(path) as fh:
+            return {(r["set"], r["instance"], r["seed"]): r for r in csv.DictReader(fh) if r["cost"] != ""}
+    ref, new = load(args.reference), load(args.new)
+    same, diff, missing = 0, [], 0
+    for key, r in new.items():
+        if key not in ref:
+            missing += 1
+            continue
+        cp = next((c for c in json.loads(r["checkpoints"] or "[]") if abs(c["c"] - args.checkpoint) < 1e-9), None)
+        if cp is None:
+            missing += 1
+            continue
+        old = ref[key]
+        cost = "" if cp["cost"] is None else str(cp["cost"])
+        if cost == old["cost"] and str(cp["iterations"]) == old["iterations"] and str(cp["feasible"]) == old["feasible"]:
+            same += 1
+        else:
+            diff.append((key, old["cost"], old["iterations"], cost, cp["iterations"]))
+    print(f"checkpoint {args.checkpoint:g} iterations per customer: {same + len(diff)} runs compared, {same} identical (cost, "
+          f"iterations, feasibility), {len(diff)} different, {missing} of the new file without a counterpart")
+    for key, c0, i0, c1, i1 in diff[:10]:
+        print(f"  {key[0]} {key[1]} seed {key[2]}: earlier cost {c0} ({i0} iterations), checkpoint {c1} ({i1})")
+    sys.exit(1 if diff else 0)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -272,6 +355,8 @@ def main():
     r.add_argument("--sets", nargs="+", default=list(SETS), choices=list(SETS))
     r.add_argument("--seeds", nargs="+", default=["1"])
     r.add_argument("--iters-per-customer", type=float, default=50.0)
+    r.add_argument("--checkpoints-per-customer", type=float, nargs="*", default=[],
+                   help="also report the best cost and the seconds at these budgets (at most --iters-per-customer)")
     r.add_argument("--shard", default="0/1")
     r.add_argument("--jobs", type=int, default=1, help="runs in parallel in this process (shards are for schedulers)")
     r.add_argument("--limit", type=int, default=0, help="only this many instances per set, evenly spread over the sizes (quick look)")
@@ -280,8 +365,12 @@ def main():
     s = sub.add_parser("summary")
     s.add_argument("csv", nargs="+")
     s.add_argument("--detail", action="store_true", help="also: size classes, seeds, best of the first k seeds, worst instances, time")
+    c = sub.add_parser("compare")
+    c.add_argument("reference", help="CSV of an earlier sweep with the budget of the checkpoint")
+    c.add_argument("new", help="CSV of a run with checkpoints")
+    c.add_argument("--checkpoint", type=float, required=True, help="iterations per customer")
     args = ap.parse_args()
-    (cmd_run if args.cmd == "run" else cmd_summary)(args)
+    {"run": cmd_run, "summary": cmd_summary, "compare": cmd_compare}[args.cmd](args)
 
 
 if __name__ == "__main__":

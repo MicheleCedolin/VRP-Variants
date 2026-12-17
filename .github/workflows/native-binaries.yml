@@ -67,6 +67,16 @@ jobs:
             --sets CVRP SDVRPTW --limit 1 --seeds 1 --iters-per-customer 5 --out build/bench-smoke.csv 2>&1 | tee build/bench-smoke.log
           .venv/bin/python -I scripts/benchmark_sets.py summary build/bench-smoke.csv | tee -a build/bench-smoke.log
 
+      - name: Checkpoints equal runs with that budget (compare with an earlier run)
+        run: |
+          set -o pipefail
+          B=".venv/bin/python -I scripts/benchmark_sets.py"
+          A="--instances instances-src --native build/native-static/native_solve --sets CVRP SDVRPTW --limit 1 --seeds 1 2"
+          $B run $A --iters-per-customer 5 --out build/cp-ref.csv 2>&1 | tail -n 2
+          $B run $A --iters-per-customer 10 --checkpoints-per-customer 5 10 --out build/cp-new.csv 2>&1 | tail -n 2
+          $B compare build/cp-ref.csv build/cp-new.csv --checkpoint 5 | tee build/cp-compare.log
+          $B summary build/cp-new.csv --detail | grep -A6 "### Budget" | tee -a build/cp-compare.log
+
       - name: Archive
         run: |
           set -o pipefail
