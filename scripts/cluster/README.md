@@ -24,7 +24,7 @@ bash scripts/cluster/submit.sh collect           # one CSV and the summary table
 Settings (variables): `SEEDS` (default `1 2 3 4 5`), `IPC` (iterations per customer, default 50; the budget of a run is
 `max(1000, IPC × n)`), `SETS` (default all 15), `TAG` (name of the run), `CONDA_ENV` (conda environment, `vrpx`), `CONDA_BASE`
 (`~/miniforge3`), `WORK` (`<repository>/work`), `JOBS` (compile jobs of the native driver in `setup.sh`, 6).
-`CHECKPOINTS` (for example `"50 100 200 500"`, each at most `IPC`): one run also records the best cost and the engine seconds at
+`TIMEOUT` (seconds one run may take, default 7200; at 500 iterations per customer a run on the large pickup-and-delivery sets can take about an hour and a half or longer on a loaded node, so set a larger value, e.g. `TIMEOUT=43200`; a run that is stopped by it is recorded as an error and skipped when the run is continued), `CHECKPOINTS` (for example `"50 100 200 500"`, each at most `IPC`): one run also records the best cost and the engine seconds at
 these budgets (the column `checkpoints` of the CSV); the search does not depend on the iteration limit, so the cost at a
 checkpoint is the cost of a separate run with that budget. This needs the native driver that has checkpoints (the commit that introduced `CHECKPOINTS`)
 (`git pull`, then `bash scripts/cluster/setup.sh` again; `submit.sh` refuses an older binary). `collect` prints the table
